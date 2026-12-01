@@ -549,11 +549,13 @@ def handle_riza(page, asset):
     return events
 
 
-def handle_ot_site(page, asset):
+def handle_ot_site(page, asset, tid=None):
     """www.oliveiratrust.com.br/.../historico-valores/{id}
-    Usa a API JSON services-ft (histórico diário de PU, paginado)."""
-    tid = asset["url"].split("historico-valores/")[-1].split("?")[0].strip("/")
-    page.goto(asset["url"], wait_until="domcontentloaded", timeout=60000)
+    Usa a API JSON services-ft (histórico diário de PU, paginado). O id é o mesmo "tit"
+    dos links antigos api-site.../pu_hist.php?ativo=...&tit=..."""
+    tid = tid or asset["url"].split("historico-valores/")[-1].split("?")[0].strip("/")
+    page.goto(f"https://www.oliveiratrust.com.br/investidor/ativos/historico-valores/{tid}",
+              wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(1500)  # deixa o app carregar (define contexto/headers)
     base = f"https://services-ft.oliveiratrust.com.br/app/v1/titulos/historico_pu/{tid}"
     headers = {"Accept": "application/json", "Referer": "https://www.oliveiratrust.com.br/"}
@@ -581,16 +583,28 @@ def handle_ot_site(page, asset):
             d = date_iso(r.get("data"))
             amort = num_br(r.get("amort_pgto"))
             juros = num_br(r.get("juros_pgto"))
+            # a OT já lista os próximos pagamentos (projetados)
+            st = "Liquidado" if d and d <= date.today().isoformat() else "Previsto"
             if amort and amort > 0:
                 events.append(ev(asset, "Oliveira Trust", d, "Amortização", valor=amort,
-                                 status="Liquidado"))
+                                 status=st))
             if juros and juros > 0:
                 events.append(ev(asset, "Oliveira Trust", d, "Juros", valor=juros,
-                                 status="Liquidado"))
+                                 status=st))
         if not rows:
             break
         page_no += 1
     return events
+
+
+def handle_ot_api_navegador(page, asset):
+    """Links antigos api-site.oliveiratrust.com.br/fiduciario/pu_hist.php?ativo=..&tit=..
+    Do GitHub esse endereço não responde (tempo esgotado), então lê pelo mesmo caminho
+    do site novo (services-ft), que usa o mesmo id "tit"."""
+    tit = parse_qs(urlparse(asset["url"]).query).get("tit", [None])[0]
+    if not tit:
+        raise RuntimeError("link da Oliveira Trust sem o parâmetro tit")
+    return handle_ot_site(page, asset, tid=tit)
 
 
 def handle_vortx(asset):
@@ -621,11 +635,10 @@ def handle_vortx(asset):
 # Orquestração
 # ---------------------------------------------------------------------------
 
-STATIC_SOURCES = {"ot-api", "ecoagro", "habitasec", "pentagono", "vortx", "opea"}
-BROWSER_SOURCES = {"anbima", "riza", "ot-site"}
+STATIC_SOURCES = {"ecoagro", "habitasec", "pentagono", "vortx", "opea"}
+BROWSER_SOURCES = {"anbima", "riza", "ot-site", "ot-api"}
 
 STATIC_HANDLERS = {
-    "ot-api": handle_ot_api,
     "ecoagro": handle_ecoagro,
     "habitasec": handle_habitasec,
     "pentagono": handle_pentagono,
@@ -636,7 +649,20 @@ BROWSER_HANDLERS = {
     "anbima": handle_anbima,
     "riza": handle_riza,
     "ot-site": handle_ot_site,
+    "ot-api": handle_ot_api_navegador,
 }
+
+
+def url_anbima(codigo):
+    """Agenda do papel na ANBIMA, para usar quando a fonte principal falha."""
+    c = codigo.upper().replace(" ", "")
+    if c.startswith("DEB."):
+        return f"https://data.anbima.com.br/debentures/{c[4:]}/agenda"
+    if re.match(r"^(CRA|CRI)[0-9A-Z]{8,}$", c):
+        return f"https://data.anbima.com.br/certificado-de-recebiveis/{c}/agenda"
+    if re.match(r"^\d{2}[A-Z]\d{7}$", c):  # CRI sem o prefixo
+        return f"https://data.anbima.com.br/certificado-de-recebiveis/CRI{c}/agenda"
+    return None
 
 
 def _ler_tsv(texto):
@@ -694,7 +720,7 @@ def coletar(assets, headed=False):
     for a in assets:
         a["source"] = source_key(a["url"])
     all_events, status_rows = [], []
-    need_browser = any(a["source"] in BROWSER_SOURCES for a in assets)
+    need_browser = bool(assets)  # também usado no plano B pela ANBIMA
     browser = ctx = pw = None
     if need_browser:
         from playwright.sync_api import sync_playwright
@@ -722,6 +748,33 @@ def coletar(assets, headed=False):
                             page.close()
                 else:
                     raise RuntimeError(f"fonte desconhecida: {src}")
+            except Exception as e:
+                evs, erro = [], e
+            else:
+                erro = None
+            try:
+                if not evs and src != "anbima":
+                    # plano B: a agenda do mesmo papel na ANBIMA
+                    alt = url_anbima(a["codigo"])
+                    if alt:
+                        page = ctx.new_page()
+                        try:
+                            evs = handle_anbima(page, dict(a, url=alt))
+                        except Exception:
+                            evs = []
+                        finally:
+                            page.close()
+                        if evs:
+                            src_ok = "anbima (plano B)"
+                            all_events.extend(evs)
+                            status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
+                                                "status": "OK", "eventos": len(evs),
+                                                "mensagem": "fonte principal falhou; dados da ANBIMA",
+                                                "url": alt})
+                            print(f"[{i}/{len(assets)}] {src:<9} ok via {src_ok}", flush=True)
+                            continue
+                if erro:
+                    raise erro
                 all_events.extend(evs)
                 status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
                                     "status": "OK" if evs else "SEM EVENTOS", "eventos": len(evs),
