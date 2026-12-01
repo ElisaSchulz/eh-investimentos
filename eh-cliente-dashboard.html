@@ -6890,19 +6890,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       document.getElementById('mo_f_liq').addEventListener('change', () => gset('mo_f_liq', msgNormLiq(gv('mo_f_liq'))));
       ['mo_nome','mo_conta','mo_tipo','mo_data','mo_f_fundo','mo_f_cnpj','mo_f_liq']
         .forEach(id => { const el = document.getElementById(id); el.addEventListener('input', moRender); el.addEventListener('change', moRender); });
-      document.getElementById('mo_f_fundo').addEventListener('change', () => {
-        const f = msgAtivoPorNome(gv('mo_f_fundo'));
-        if (f && !gv('mo_f_cnpj')) gset('mo_f_cnpj', f.cnpj);
-        msgPreencherLiq(document.getElementById('mo_f_liq'), msgLiquidezPara(gv('mo_f_cnpj'), gv('mo_f_fundo')));
-        moRender();
-      });
-      document.getElementById('mo_f_cnpj').addEventListener('change', () => {
-        gset('mo_f_cnpj', moFmtCnpj(gv('mo_f_cnpj')));
-        const f = msgAtivoPorCodigo(gv('mo_f_cnpj'));
-        if (f && !gv('mo_f_fundo')) gset('mo_f_fundo', f.nome);
-        msgPreencherLiq(document.getElementById('mo_f_liq'), msgLiquidezPara(gv('mo_f_cnpj'), gv('mo_f_fundo')));
-        moRender();
-      });
+      moLigarAtivo(document.getElementById('mo_f_cnpj'), document.getElementById('mo_f_fundo'), document.getElementById('mo_f_liq'));
       document.getElementById('mo_tipo').addEventListener('change', moAtualizarLinhas);
       moAddRow();
       moAddRowFundo();
@@ -7399,6 +7387,45 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
              valor: total ? 0 : moParseValor(tr.querySelector('.mo-quantia').value) };
   }
 
+  // Liga CNPJ/código, nome e liquidez de um ativo (linha da tabela ou ativo da ordem por fundo).
+  // Preencher: completa o campo vazio. Trocar de ativo (ex.: Porto → Denali): o CNPJ/nome e a
+  // liquidez do ativo anterior são substituídos pelos do novo (ou apagados, se o novo não estiver cadastrado).
+  function moLigarAtivo(cnpj, fundo, liq) {
+    const ativoDe = (c, n) => msgAtivoPorCodigo(c) || msgAtivoPorNome(n);
+    const mesmo = (a, b) => a && b && msgChaveAtivo(a.cnpj) === msgChaveAtivo(b.cnpj);
+    let ant = { c: cnpj.value, n: fundo.value };
+    const aplicar = (origem) => {
+      const antigo = ativoDe(ant.c, ant.n);
+      const novo = origem === 'cnpj' ? msgAtivoPorCodigo(cnpj.value) : msgAtivoPorNome(fundo.value);
+      const outro = origem === 'cnpj' ? fundo : cnpj;
+      const antesAqui = (origem === 'cnpj' ? msgChaveAtivo(ant.c) : msgNorm(ant.n));
+      const agoraAqui = (origem === 'cnpj' ? msgChaveAtivo(cnpj.value) : msgNorm(fundo.value));
+      // É troca quando o campo já tinha outro ativo e um dos dois (antigo ou novo) é conhecido.
+      const troca = antesAqui && antesAqui !== agoraAqui && (novo || antigo) && !mesmo(novo, antigo);
+      if (troca) {
+        // O campo do outro lado só é trocado se era do ativo anterior (ou veio preenchido),
+        // para não apagar um código/nome digitado que não estava no cadastro.
+        const doAntigo = !outro.value.trim() || (antigo && (origem === 'cnpj'
+          ? msgNorm(outro.value) === msgNorm(antigo.nome)
+          : msgChaveAtivo(outro.value) === msgChaveAtivo(antigo.cnpj)));
+        if (novo) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
+        else if (doAntigo) outro.value = '';
+        const l = msgLiquidezPara(cnpj.value, fundo.value);
+        liq.value = l;
+        liq.dataset.auto = l;
+      } else {
+        if (novo && !outro.value.trim()) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
+        msgPreencherLiq(liq, msgLiquidezPara(cnpj.value, fundo.value));
+      }
+      ant = { c: cnpj.value, n: fundo.value };
+      moRender();
+    };
+    cnpj.addEventListener('change', () => { cnpj.value = moFmtCnpj(cnpj.value); aplicar('cnpj'); });
+    fundo.addEventListener('change', () => aplicar('fundo'));
+    // O "antes" é o que estava no campo quando ele ganhou o foco (vale também para valores postos pelo código).
+    [cnpj, fundo].forEach(el => el.addEventListener('focus', () => { ant = { c: cnpj.value, n: fundo.value }; }));
+  }
+
   function moAddRow(d = {}) {
     const id = ++moRowSeq;
     const tr = document.createElement('tr');
@@ -7411,21 +7438,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const cnpj = tr.querySelector('.mo-cnpj'), fundo = tr.querySelector('.mo-fundo'), liq = tr.querySelector('.mo-liq');
     [cnpj, fundo, liq].forEach(el => el.addEventListener('input', moRender));
     liq.addEventListener('change', () => { liq.value = msgNormLiq(liq.value); moRender(); });
-    const preencherLiq = () => msgPreencherLiq(liq, msgLiquidezPara(cnpj.value, fundo.value));
-    cnpj.addEventListener('change', () => {
-      cnpj.value = moFmtCnpj(cnpj.value);
-      const f = msgAtivoPorCodigo(cnpj.value);
-      if (f && !fundo.value.trim()) fundo.value = f.nome;
-      preencherLiq();
-      moRender();
-    });
-    fundo.addEventListener('change', () => {
-      const f = msgAtivoPorNome(fundo.value);
-      if (f && !cnpj.value.trim()) cnpj.value = f.cnpj;
-      preencherLiq();
-      moRender();
-    });
-    if (!d.liquidez && (d.cnpj || d.fundo)) preencherLiq();
+    moLigarAtivo(cnpj, fundo, liq);
+    if (!d.liquidez && (d.cnpj || d.fundo)) msgPreencherLiq(liq, msgLiquidezPara(cnpj.value, fundo.value));
     moLigarValor(tr, d, 'mo_rows');
     document.getElementById('mo_rows').appendChild(tr);
     moAtualizarLinhas();
