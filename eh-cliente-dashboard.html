@@ -7769,18 +7769,19 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const f = "font-family:Calibri,Arial,sans-serif;font-size:11pt;";
     const td = f + 'padding:3px 10px;border-bottom:1px solid #d9d9d9;';
     // Com duas tabelas (resgate e compra), largura fixa para as colunas ficarem alinhadas
-    const largura = o.grupos.length > 1 ? 'width:660px;table-layout:fixed;' : 'min-width:600px;';
+    const largura = o.grupos.length > 1 ? 'width:960px;table-layout:fixed;' : 'min-width:760px;';
     const tabelas = o.grupos.map(g => {
       const col = o.colunasGrupo(g);
       // Na ordem de resgate e compra, a tabela de aplicação sai em verde-azulado
       const [cor, corClara] = o.tipo === 'misto' && g.op === 'compra' ? ['#1B6F6F', '#d3e7e7'] : ['#203864', '#d9e1f2'];
       // Larguras: 3 colunas (texto, texto, valor) ou 4 com a liquidez
-      const larg = col.length > 3 ? ['22%', '38%', '16%', '24%'] : ['28%', '40%', '32%'];
+      const larg = col.length > 3 ? ['18%', '51%', '12%', '19%'] : ['22%', '55%', '23%'];
       const linhas = g.linhas.map((l, i) => {
         const bg = i % 2 ? '#f2f2f2' : '#ffffff';
         return `<tr style="background:${bg};">` +
-          o.cels(l).map((v, j) => `<td style="${td}text-align:${(o.alinharDe ? o.alinharDe(l) : o.alinhar)[j]};color:#000;">${escHtml(v)}</td>`).join('') +
-          `<td style="${td}text-align:right;color:#0000ff;">${moValorTxt(l)}</td></tr>`;
+          // CNPJ/código e valor não quebram linha
+          o.cels(l).map((v, j) => `<td style="${td}text-align:${(o.alinharDe ? o.alinharDe(l) : o.alinhar)[j]};color:#000;${j === 0 ? 'white-space:nowrap;' : ''}">${escHtml(v)}</td>`).join('') +
+          `<td style="${td}text-align:right;color:#0000ff;white-space:nowrap;">${moValorTxt(l)}</td></tr>`;
       }).join('');
       return (g.rotulo ? `<div style="${f}font-size:12pt;font-weight:bold;color:${cor};margin:14px 0 4px;">${g.rotulo}</div>` : '') +
         `<table style="border-collapse:collapse;${f}${largura}">` +
@@ -7974,7 +7975,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       const cell = ws[XLSX.utils.encode_cell({ r, c })];
       if (cell && typeof cell.v === 'number') cell.z = '"R$" #,##0.00';
     }
-    ws['!cols'] = nCol > 3 ? [{ wch: 22 }, { wch: 42 }, { wch: 16 }, { wch: 24 }] : [{ wch: 22 }, { wch: 42 }, { wch: 24 }];
+    ws['!cols'] = nCol > 3 ? [{ wch: 22 }, { wch: 50 }, { wch: 16 }, { wch: 24 }] : [{ wch: 22 }, { wch: 50 }, { wch: 24 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Ordem');
     XLSX.writeFile(wb, moNomeArquivo('xlsx'));
