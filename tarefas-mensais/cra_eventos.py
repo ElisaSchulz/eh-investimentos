@@ -798,6 +798,70 @@ def coletar(assets, headed=False):
     return all_events, status_rows
 
 
+PERIODICIDADES = [(45, "Mensal"), (75, "Bimestral"), (110, "Trimestral"), (200, "Semestral"),
+                  (400, "Anual")]
+FOLGA_DIAS = 5  # pagamento que escorrega para o dia útil seguinte
+
+
+def conferencia(df, status_rows, d_ini, d_fim):
+    """Para cada ativo: devia pagar no período? Pagou (veio valor)?
+    "Devia pagar" = tem evento de juros/amortização na agenda dentro do período, ou a
+    periodicidade dos pagamentos passados (mensal, trimestral, semestral...) aponta uma
+    data no período. Devolve (tabela, contagens)."""
+    import pandas as pd
+    from statistics import median
+    ini, fim = pd.Timestamp(d_ini), pd.Timestamp(d_fim)
+    pag = df[df["evento"].isin(["Juros", "Amortização", "Amortização Extraordinária", "Vencimento"])]
+    linhas = []
+    for st in status_rows:
+        cod = st["codigo"]
+        e = pag[pag["codigo"] == cod]
+        com_valor = e[e["valor"].fillna(0) > 0]
+        na_janela = e[(e["data_evento"] >= ini) & (e["data_evento"] <= fim)]
+        pagos = na_janela[na_janela["valor"].fillna(0) > 0]
+        datas = sorted(set(com_valor["data_evento"].dropna()))
+        periodicidade, proxima = "", None
+        if len(datas) >= 2:
+            dias = median([(b - a).days for a, b in zip(datas, datas[1:])])
+            periodicidade = next((n for lim, n in PERIODICIDADES if dias <= lim), "Irregular")
+            passadas = [d for d in datas if d < ini]
+            meses = round(dias / 30.4)
+            if passadas and meses >= 1:
+                # anda de N em N meses a partir do último pagamento antes do período
+                k = 1
+                proxima = passadas[-1] + pd.DateOffset(months=meses)
+                while proxima < ini:
+                    k += 1
+                    proxima = passadas[-1] + pd.DateOffset(months=meses * k)
+        venceu = (not e[(e["evento"] == "Vencimento") & (e["data_evento"] < ini)].empty
+                  or (bool(datas) and datas[-1] < ini - pd.Timedelta(days=730)))
+        pela_agenda = not na_janela.empty
+        pela_periodicidade = (proxima is not None and not venceu
+                              and proxima <= fim + pd.Timedelta(days=FOLGA_DIAS))
+        if st["status"] != "OK":
+            situacao = "FONTE SEM DADOS"
+        elif not pagos.empty:
+            situacao = "PAGO"
+        elif pela_agenda or pela_periodicidade:
+            situacao = "FALTANDO"
+        else:
+            situacao = "SEM PAGAMENTO NO PERÍODO"
+        motivo = ("na agenda" if pela_agenda else
+                  f"pela periodicidade (próximo ~{proxima:%d/%m/%Y})" if pela_periodicidade else "")
+        ultimo = com_valor[com_valor["data_evento"] <= fim]["data_evento"].max()
+        linhas.append({"situacao": situacao, "codigo": cod, "nome": st["nome"], "fonte": st["fonte"],
+                       "periodicidade": periodicidade, "esperado_por": motivo,
+                       "ultimo_pagamento": ultimo if pd.notna(ultimo) else None,
+                       "juros": float(pagos[pagos["evento"] == "Juros"]["valor"].sum()) or None,
+                       "amortizacao": float(pagos[pagos["evento"] != "Juros"]["valor"].sum()) or None,
+                       "mensagem": st.get("mensagem", "")})
+    tab = pd.DataFrame(linhas)
+    ordem = {"FALTANDO": 0, "FONTE SEM DADOS": 1, "PAGO": 2, "SEM PAGAMENTO NO PERÍODO": 3}
+    tab = tab.sort_values(["situacao", "codigo"], key=lambda c: c.map(ordem) if c.name == "situacao" else c)
+    cont = tab["situacao"].value_counts().to_dict()
+    return tab, cont
+
+
 def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
     import pandas as pd
     cols = ["codigo", "nome", "tipo", "fonte", "data_evento", "data_liquidacao",
@@ -848,6 +912,9 @@ def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
                 [["codigo", "nome", "tipo", "grupo", "data_evento", "valor", "percentual", "status", "fonte"]]
                 .rename(columns={"grupo": "evento"}).sort_values(["data_evento", "codigo"]))
 
+    conf, cont = conferencia(df, status_rows, d_ini, d_fim)
+    esperados = cont.get("PAGO", 0) + cont.get("FALTANDO", 0)
+
     st = pd.DataFrame(status_rows, columns=["codigo", "nome", "fonte", "status", "eventos", "mensagem", "url"])
     st["ordem"] = st["status"].map({"FALHA": 0, "SEM EVENTOS": 1}).fillna(2)
     st = st.sort_values(["ordem", "fonte", "codigo"]).drop(columns="ordem")
@@ -857,15 +924,24 @@ def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
         ws = xl.sheets["Resumo"]
         ws["A1"] = (f"Juros e amortizações pagos de {d_ini:%d/%m/%Y} a {d_fim:%d/%m/%Y} "
                     f"(pela data do evento). Valores por unidade do papel.")
-        ws["A2"] = (f"{(st['status'] == 'OK').sum()} de {len(st)} ativos coletados. "
-                    f"Os que falharam estão no topo da aba Status.")
+        ws["A2"] = (f"Esperados no período: {esperados} de {len(st)} ativos. "
+                    f"Pagos (com valor): {cont.get('PAGO', 0)}. Faltando: {cont.get('FALTANDO', 0)}. "
+                    f"Fonte sem dados: {cont.get('FONTE SEM DADOS', 0)}. "
+                    f"Sem pagamento previsto: {cont.get('SEM PAGAMENTO NO PERÍODO', 0)}. "
+                    f"Detalhes na aba Conferencia.")
+        conf.to_excel(xl, sheet_name="Conferencia", index=False, startrow=2)
+        wc = xl.sheets["Conferencia"]
+        wc["A1"] = (f"Conferência de {d_ini:%d/%m/%Y} a {d_fim:%d/%m/%Y}: {esperados} ativos deviam pagar "
+                    f"(pela agenda ou pela periodicidade); {cont.get('PAGO', 0)} vieram com valor.")
+        wc["A2"] = ("FALTANDO = devia pagar e veio sem valor (conferir à mão). FONTE SEM DADOS = a fonte "
+                    "não respondeu. SEM PAGAMENTO NO PERÍODO = esperado vir vazio.")
         janela.to_excel(xl, sheet_name="Eventos", index=False)
         fonte.to_excel(xl, sheet_name="Fonte", index=False)
         if not prox.empty:
             prox.to_excel(xl, sheet_name="Proximos", index=False)
         st.to_excel(xl, sheet_name="Status", index=False)
         _format_workbook(xl)
-    return resumo, st
+    return resumo, st, cont
 
 
 def main(mes=None):
@@ -881,13 +957,14 @@ def main(mes=None):
     else:
         rotulo = f"{d_ini:%Y-%m-%d} a {d_fim:%Y-%m-%d}"
     caminho = os.path.join(pasta_saida(ano, m), f"Juros e Amortizacoes {rotulo}.xlsx")
-    resumo, st = montar_planilha(events, status_rows, d_ini, d_fim, caminho)
+    resumo, st, cont = montar_planilha(events, status_rows, d_ini, d_fim, caminho)
 
     por_fonte = Counter((s["fonte"], s["status"]) for s in status_rows)
     for (fonte, status), n in sorted(por_fonte.items()):
         print(f"  {fonte:<9} {status:<12} {n}")
     falhas = int((st["status"] != "OK").sum())
     print(f"{len(resumo)} ativos com pagamento no período; total de {len(events)} eventos coletados.")
+    print("Conferência: " + ", ".join(f"{k.lower()} {v}" for k, v in sorted(cont.items())))
     if falhas:
         print(f"Aviso: {falhas} de {len(st)} ativos sem dados — veja a aba Status da planilha.")
     return [caminho]
@@ -897,7 +974,7 @@ def _format_workbook(xl):
     from openpyxl.worksheet.table import Table, TableStyleInfo
     from openpyxl.utils import get_column_letter
     for name, ws in xl.sheets.items():
-        inicio = 3 if name == "Resumo" else 1
+        inicio = 3 if name in ("Resumo", "Conferencia") else 1
         for col in ws.iter_cols(min_row=inicio):
             letter = get_column_letter(col[0].column)
             width = 12
