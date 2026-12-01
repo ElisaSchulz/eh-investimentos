@@ -671,7 +671,7 @@ def _ler_tsv(texto):
         if not (row.get("url") or "").strip() or not (row.get("codigo") or "").strip():
             continue
         assets.append({"codigo": row["codigo"].strip(), "nome": (row.get("nome") or "").strip(),
-                       "url": row["url"].strip()})
+                       "url": row["url"].strip(), "meses": (row.get("meses") or "").strip()})
     return assets
 
 
@@ -803,14 +803,39 @@ PERIODICIDADES = [(45, "Mensal"), (75, "Bimestral"), (110, "Trimestral"), (200, 
 FOLGA_DIAS = 5  # pagamento que escorrega para o dia útil seguinte
 
 
-def conferencia(df, status_rows, d_ini, d_fim):
+def ler_meses(texto):
+    """Coluna "meses" da lista (a agenda da Elisa): "Mensal", "5 - 11", "2 - 5 - 8 - 11",
+    "Anual - 6", "Bullet". Devolve (conjunto de meses ou None se vazio, rótulo)."""
+    t = (texto or "").strip()
+    if not t:
+        return None, ""
+    if t.lower().startswith("mensal"):
+        return set(range(1, 13)), "Mensal"
+    if t.lower().startswith("bullet"):
+        return set(), "Bullet (só no vencimento)"
+    nums = {int(n) for n in re.findall(r"\d{1,2}", t) if 1 <= int(n) <= 12}
+    return nums, t
+
+
+def meses_do_periodo(ini, fim):
+    out, d = set(), date(ini.year, ini.month, 1)
+    while d <= fim:
+        out.add(d.month)
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return out
+
+
+def conferencia(df, status_rows, d_ini, d_fim, meses_por_ativo=None):
     """Para cada ativo: devia pagar no período? Pagou (veio valor)?
     "Devia pagar" = tem evento de juros/amortização na agenda dentro do período, ou a
     periodicidade dos pagamentos passados (mensal, trimestral, semestral...) aponta uma
-    data no período. Devolve (tabela, contagens)."""
+    data no período. Se a lista tem a coluna "meses" (a agenda da Elisa), ela manda: o ativo
+    é esperado quando um mês do período está entre os meses dela. Devolve (tabela, contagens)."""
     import pandas as pd
     from statistics import median
     ini, fim = pd.Timestamp(d_ini), pd.Timestamp(d_fim)
+    meses_por_ativo = meses_por_ativo or {}
+    meses_periodo = meses_do_periodo(d_ini, d_fim)
     pag = df[df["evento"].isin(["Juros", "Amortização", "Amortização Extraordinária", "Vencimento"])]
     linhas = []
     for st in status_rows:
@@ -838,23 +863,36 @@ def conferencia(df, status_rows, d_ini, d_fim):
         pela_agenda = not na_janela.empty
         pela_periodicidade = (proxima is not None and not venceu
                               and proxima <= fim + pd.Timedelta(days=FOLGA_DIAS))
+        meses_ela, rotulo_ela = ler_meses(meses_por_ativo.get(cod, ""))
+        obs = ""
+        if meses_ela is not None:
+            pela_planilha = bool(meses_ela & meses_periodo)
+            esperado = pela_planilha or (not meses_ela and pela_agenda)  # bullet: só se a agenda mostrar
+            motivo = f"meses informados ({rotulo_ela})" if esperado else ""
+            if st["status"] == "OK" and pela_planilha and na_janela.empty and proxima is None:
+                obs = "a fonte não mostra evento neste período"
+            elif st["status"] == "OK" and not pela_planilha and not pagos.empty:
+                obs = "pagou fora dos meses informados: conferir a coluna meses"
+            periodicidade = rotulo_ela
+        else:
+            esperado = pela_agenda or pela_periodicidade
+            motivo = ("na agenda" if pela_agenda else
+                      f"pela periodicidade (próximo ~{proxima:%d/%m/%Y})" if pela_periodicidade else "")
         if st["status"] != "OK":
             situacao = "FONTE SEM DADOS"
         elif not pagos.empty:
             situacao = "PAGO"
-        elif pela_agenda or pela_periodicidade:
+        elif esperado:
             situacao = "FALTANDO"
         else:
             situacao = "SEM PAGAMENTO NO PERÍODO"
-        motivo = ("na agenda" if pela_agenda else
-                  f"pela periodicidade (próximo ~{proxima:%d/%m/%Y})" if pela_periodicidade else "")
         ultimo = com_valor[com_valor["data_evento"] <= fim]["data_evento"].max()
         linhas.append({"situacao": situacao, "codigo": cod, "nome": st["nome"], "fonte": st["fonte"],
                        "periodicidade": periodicidade, "esperado_por": motivo,
                        "ultimo_pagamento": ultimo if pd.notna(ultimo) else None,
                        "juros": float(pagos[pagos["evento"] == "Juros"]["valor"].sum()) or None,
                        "amortizacao": float(pagos[pagos["evento"] != "Juros"]["valor"].sum()) or None,
-                       "mensagem": st.get("mensagem", "")})
+                       "observacao": obs, "mensagem": st.get("mensagem", "")})
     tab = pd.DataFrame(linhas)
     ordem = {"FALTANDO": 0, "FONTE SEM DADOS": 1, "PAGO": 2, "SEM PAGAMENTO NO PERÍODO": 3}
     tab = tab.sort_values(["situacao", "codigo"], key=lambda c: c.map(ordem) if c.name == "situacao" else c)
@@ -862,7 +900,7 @@ def conferencia(df, status_rows, d_ini, d_fim):
     return tab, cont
 
 
-def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
+def montar_planilha(events, status_rows, d_ini, d_fim, caminho, meses_por_ativo=None):
     import pandas as pd
     cols = ["codigo", "nome", "tipo", "fonte", "data_evento", "data_liquidacao",
             "evento", "percentual", "valor", "status", "saldo_devedor", "url"]
@@ -912,7 +950,7 @@ def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
                 [["codigo", "nome", "tipo", "grupo", "data_evento", "valor", "percentual", "status", "fonte"]]
                 .rename(columns={"grupo": "evento"}).sort_values(["data_evento", "codigo"]))
 
-    conf, cont = conferencia(df, status_rows, d_ini, d_fim)
+    conf, cont = conferencia(df, status_rows, d_ini, d_fim, meses_por_ativo)
     esperados = cont.get("PAGO", 0) + cont.get("FALTANDO", 0)
 
     st = pd.DataFrame(status_rows, columns=["codigo", "nome", "fonte", "status", "eventos", "mensagem", "url"])
@@ -957,7 +995,8 @@ def main(mes=None):
     else:
         rotulo = f"{d_ini:%Y-%m-%d} a {d_fim:%Y-%m-%d}"
     caminho = os.path.join(pasta_saida(ano, m), f"Juros e Amortizacoes {rotulo}.xlsx")
-    resumo, st, cont = montar_planilha(events, status_rows, d_ini, d_fim, caminho)
+    meses = {a["codigo"]: a.get("meses", "") for a in assets}
+    resumo, st, cont = montar_planilha(events, status_rows, d_ini, d_fim, caminho, meses)
 
     por_fonte = Counter((s["fonte"], s["status"]) for s in status_rows)
     for (fonte, status), n in sorted(por_fonte.items()):
