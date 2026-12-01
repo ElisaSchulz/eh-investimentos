@@ -2074,8 +2074,18 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       <div class="msg-tab-content" id="msgtab-banco">
         <details class="upload-panel" id="moContasPainel" style="padding-top:0.9rem;padding-bottom:0.9rem;">
           <summary style="cursor:pointer;font-weight:600;">Lista de contas dos clientes <span class="af-nota" id="moContasStatus" style="margin:0 0 0 0.4rem;font-weight:400;"></span></summary>
-          <p class="af-nota">Nome do cliente e número da conta em cada instituição, usados para preencher a conta nas ordens. Fica no armazenamento privado (só os admins veem), fora do código do site. Para incluir ou corrigir: baixe a planilha, edite e envie de novo (a nova substitui a anterior). Colunas: Nome, XP, EQI, BTG; deixe as contas como texto para não perder zeros à esquerda.</p>
+          <p class="af-nota">Nome do cliente e número da conta em cada instituição, usados para preencher a conta nas ordens. Fica no armazenamento privado (só os admins veem), fora do código do site. Para incluir ou corrigir um cliente, use os campos abaixo. Para mexer em muitos de uma vez: baixe a planilha, edite e envie de novo (a nova substitui a anterior). Colunas: Nome, XP, EQI, BTG; deixe as contas como texto para não perder zeros à esquerda.</p>
+          <div class="upload-form" style="margin-top:0.4rem;">
+            <div class="upload-field"><label>Nome do cliente</label><input type="text" id="mo_cc_nome" list="mo_cc_nomes" placeholder="Nome completo" onchange="msgContaManualPreencher()" /></div>
+            <div class="upload-field"><label>Conta XP</label><input type="text" id="mo_cc_XP" placeholder="opcional" /></div>
+            <div class="upload-field"><label>Conta EQI</label><input type="text" id="mo_cc_EQI" placeholder="opcional" /></div>
+            <div class="upload-field"><label>Conta BTG</label><input type="text" id="mo_cc_BTG" placeholder="opcional" /></div>
+          </div>
+          <datalist id="mo_cc_nomes"></datalist>
           <div class="msg-actions" style="margin-top:0.4rem;">
+            <button class="btn-upload" onclick="msgSalvarContaManual()">Salvar cliente</button>
+          </div>
+          <div class="msg-actions" style="margin-top:0.8rem;">
             <button class="btn-download-ext" onclick="msgBaixarContas()">Baixar planilha</button>
             <label class="btn-download-ext" style="cursor:pointer;text-align:center;">Enviar planilha<input type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="msgEnviarContas(this)"></label>
           </div>
@@ -2085,9 +2095,10 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           <h3>Ordem</h3>
           <div class="upload-form">
             <div class="upload-field" style="grid-column:1/-1;"><label>Tipo de tabela</label>
-              <select id="mo_modo" onchange="moModoChange()">
+              <select id="mo_modo" autocomplete="off" onchange="moModoChange()">
                 <option value="cliente">Um cliente, vários fundos</option>
                 <option value="fundo">Um fundo, vários clientes</option>
+                <option value="papeis">Papéis renda fixa (um cliente)</option>
               </select>
             </div>
             <div class="upload-field"><label>Instituição</label>
@@ -2113,7 +2124,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         <div class="upload-panel">
           <h3 id="mo_rows_titulo">Fundos / ativos</h3>
           <table class="ord-rows mo-so-cliente">
-            <thead><tr><th style="width:20%;">CNPJ</th><th>Fundo</th><th style="width:15%;">Liquidez</th><th style="width:20%;">Valor (R$)</th><th class="mo-so-misto" style="width:13%;display:none;">Operação</th><th></th></tr></thead>
+            <thead><tr><th style="width:20%;" id="mo_th_cnpj">CNPJ</th><th id="mo_th_fundo">Fundo</th><th style="width:15%;" id="mo_th_liq">Liquidez</th><th style="width:20%;">Valor (R$)</th><th class="mo-so-misto" style="width:13%;display:none;">Operação</th><th></th></tr></thead>
             <tbody id="mo_rows"></tbody>
           </table>
           <table class="ord-rows mo-so-fundo" style="display:none;">
@@ -2139,7 +2150,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
 
         <div class="upload-panel">
           <h3>Tabela para o banco</h3>
-          <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--cream-soft);cursor:pointer;margin-bottom:0.75rem;"><input type="checkbox" id="mo_incl_liq" checked onchange="moRender()" style="width:auto;margin:0;" /> Incluir a liquidez na tabela</label>
+          <label id="mo_incl_liq_lbl" style="display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--cream-soft);cursor:pointer;margin-bottom:0.75rem;"><input type="checkbox" id="mo_incl_liq" checked onchange="moRender()" style="width:auto;margin:0;" /> Incluir a liquidez na tabela</label>
           <div class="ord-preview-wrap"><div id="mo_preview"></div></div>
           <div class="msg-actions">
             <button class="btn-upload" onclick="moCopiar()">Copiar tabela</button>
@@ -6093,6 +6104,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       } catch (e) { /* sem lista ainda */ }
       msgAplicarContas((dados && dados.clientes) || []);
       const st = document.getElementById('moContasStatus');
+      const dl = document.getElementById('mo_cc_nomes');
+      if (dl) dl.innerHTML = window.EH_CLIENTES_CONTAS.map(([n]) => `<option value="${escHtml(n)}">`).join('');
       if (st) st.textContent = dados ? `(${dados.clientes.length} clientes${dados.atualizado ? ', atualizada em ' + new Date(dados.atualizado).toLocaleDateString('pt-BR') : ''})` : '(ainda não enviada)';
       return window.EH_CLIENTES_CONTAS;
     })();
@@ -6106,6 +6119,37 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Contas');
     XLSX.writeFile(wb, 'Contas dos clientes.xlsx');
+  }
+  // Grava a lista inteira no bucket privado e recarrega os seletores de cliente.
+  async function msgSalvarContas(linhas) {
+    const corpo = new Blob([JSON.stringify({ atualizado: new Date().toISOString(), clientes: linhas })], { type: 'application/json' });
+    const { error } = await sb.storage.from(TM_BUCKET).upload(MSG_CONTAS_ARQ, corpo, { upsert: true, contentType: 'application/json' });
+    if (error) throw error;
+    await msgCarregarContasCatalogo(true);
+    await msgCarregarClientes();
+  }
+  // Nome já na lista: traz as contas dele para os campos, para corrigir só a que mudou.
+  function msgContaManualPreencher() {
+    const n = msgNorm(gv('mo_cc_nome'));
+    const l = (window.EH_CLIENTES_CONTAS || []).find(x => msgNorm(x[0]) === n);
+    if (l) MSG_INSTITUICOES.forEach((inst, i) => gset('mo_cc_' + inst, l[i + 1] || ''));
+  }
+  // Inclui um cliente na lista de contas, ou atualiza as contas de quem já está nela.
+  async function msgSalvarContaManual() {
+    const nome = gv('mo_cc_nome').trim().replace(/\s+/g, ' ');
+    const contas = MSG_INSTITUICOES.map(inst => gv('mo_cc_' + inst).trim());
+    if (!nome) { showFb2('moContasFb', 'Digite o nome do cliente.', 'error'); return; }
+    if (contas.every(c => !c)) { showFb2('moContasFb', 'Digite ao menos uma conta (XP, EQI ou BTG).', 'error'); return; }
+    await msgCarregarContasCatalogo();
+    const linhas = (window.EH_CLIENTES_CONTAS || []).map(l => [...l]);
+    const ex = linhas.find(l => msgNorm(l[0]) === msgNorm(nome));
+    if (ex) { ex[0] = nome; contas.forEach((c, i) => { ex[i + 1] = c; }); }
+    else linhas.push([nome, ...contas]);
+    linhas.sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+    try { await msgSalvarContas(linhas); }
+    catch (e) { showFb2('moContasFb', 'Não consegui salvar: ' + e.message, 'error'); return; }
+    ['mo_cc_nome', ...MSG_INSTITUICOES.map(i => 'mo_cc_' + i)].forEach(id => gset(id, ''));
+    showFb2('moContasFb', ex ? `✓ Contas de ${nome} atualizadas.` : `✓ ${nome} incluído na lista.`, 'success');
   }
   async function msgEnviarContas(input) {
     const f = input.files && input.files[0];
@@ -6123,11 +6167,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const conta = v => String(v == null ? '' : v).trim().replace(/\.0+$/, '');
     const linhas = rows.slice(1).map(r => [String(r[iNome] || '').trim(), ...iInst.map(i => i < 0 ? '' : conta(r[i]))]).filter(l => l[0]);
     if (!linhas.length) { showFb2('moContasFb', 'Nenhum cliente na planilha.', 'error'); return; }
-    const corpo = new Blob([JSON.stringify({ atualizado: new Date().toISOString(), clientes: linhas })], { type: 'application/json' });
-    const { error } = await sb.storage.from(TM_BUCKET).upload(MSG_CONTAS_ARQ, corpo, { upsert: true, contentType: 'application/json' });
-    if (error) { showFb2('moContasFb', 'Não consegui salvar: ' + error.message, 'error'); return; }
-    await msgCarregarContasCatalogo(true);
-    await msgCarregarClientes();
+    try { await msgSalvarContas(linhas); }
+    catch (e) { showFb2('moContasFb', 'Não consegui salvar: ' + e.message, 'error'); return; }
     showFb2('moContasFb', `✓ ${linhas.length} clientes salvos.`, 'success');
   }
   let moRowSeq = 0;
@@ -7410,12 +7451,12 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           : msgChaveAtivo(outro.value) === msgChaveAtivo(antigo.cnpj)));
         if (novo) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
         else if (doAntigo) outro.value = '';
-        const l = msgLiquidezPara(cnpj.value, fundo.value);
+        const l = moLiqAuto(cnpj.value, fundo.value);
         liq.value = l;
         liq.dataset.auto = l;
       } else {
         if (novo && !outro.value.trim()) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
-        msgPreencherLiq(liq, msgLiquidezPara(cnpj.value, fundo.value));
+        msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value));
       }
       ant = { c: cnpj.value, n: fundo.value };
       moRender();
@@ -7437,9 +7478,10 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       moCelulasValor(d, id);
     const cnpj = tr.querySelector('.mo-cnpj'), fundo = tr.querySelector('.mo-fundo'), liq = tr.querySelector('.mo-liq');
     [cnpj, fundo, liq].forEach(el => el.addEventListener('input', moRender));
-    liq.addEventListener('change', () => { liq.value = msgNormLiq(liq.value); moRender(); });
+    liq.addEventListener('change', () => { liq.value = moPapeis() ? moNormVenc(liq.value) : msgNormLiq(liq.value); moRender(); });
     moLigarAtivo(cnpj, fundo, liq);
-    if (!d.liquidez && (d.cnpj || d.fundo)) msgPreencherLiq(liq, msgLiquidezPara(cnpj.value, fundo.value));
+    if (!d.liquidez && (d.cnpj || d.fundo)) msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value));
+    moAjustarLinha(tr);
     moLigarValor(tr, d, 'mo_rows');
     document.getElementById('mo_rows').appendChild(tr);
     moAtualizarLinhas();
@@ -7447,18 +7489,59 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   }
 
   const moModo = () => gv('mo_modo') || 'cliente';
+  // "Papéis renda fixa": um cliente, colunas Código, Produto, Vencimento e Valor. Usa as mesmas
+  // linhas do modo cliente; a coluna da liquidez guarda o vencimento (dd/mm/aaaa).
+  const moPapeis = () => moModo() === 'papeis';
+  const moVencDe = liq => (String(liq || '').match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0];
+  // Vencimento digitado ou colado: "15/08/2030", "2030-08-15", "Venc. 15/08/2030" ou a data do Excel.
+  function moNormVenc(v) {
+    const t = (v || '').trim();
+    const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+    if (/^\d{5}$/.test(t)) return moVencDe(msgNormLiq('D+' + t));
+    return moVencDe(msgNormLiq(t)) || t;
+  }
+  // O que vai sozinho na coluna: a liquidez do ativo, ou só o vencimento no modo papéis.
+  const moLiqAuto = (cnpj, fundo) => { const l = msgLiquidezPara(cnpj, fundo); return moPapeis() ? moVencDe(l) : l; };
 
+  // Rótulos e exemplos da linha conforme o modo (cliente ou papéis).
+  function moAjustarLinha(tr) {
+    const p = moPapeis();
+    tr.querySelector('.mo-cnpj').placeholder = p ? 'Código (ex.: NTSD18)' : '00.000.000/0000-00';
+    tr.querySelector('.mo-fundo').placeholder = p ? 'Nome do papel' : 'Nome do fundo';
+    tr.querySelector('.mo-liq').placeholder = p ? 'dd/mm/aaaa' : 'D+30';
+  }
+
+  let moModoAnterior = 'cliente';
   function moModoChange() {
-    const fundo = moModo() === 'fundo';
+    const fundo = moModo() === 'fundo', papeis = moPapeis();
+    // Entre "cliente" e "papéis" as linhas ficam; a coluna troca entre liquidez e vencimento.
+    if (!fundo && moModoAnterior !== moModo() && moModoAnterior !== 'fundo') {
+      document.querySelectorAll('#mo_rows tr').forEach(tr => {
+        const liq = tr.querySelector('.mo-liq');
+        const v = papeis ? moVencDe(msgNormLiq(liq.value)) : (liq.value.trim() ? 'Venc. ' + moNormVenc(liq.value) : '');
+        liq.value = v || moLiqAuto(tr.querySelector('.mo-cnpj').value, tr.querySelector('.mo-fundo').value);
+        liq.dataset.auto = liq.value;
+        moAjustarLinha(tr);
+      });
+    }
+    moModoAnterior = moModo();
+    document.getElementById('mo_th_cnpj').textContent = papeis ? 'Código' : 'CNPJ';
+    document.getElementById('mo_th_fundo').textContent = papeis ? 'Produto' : 'Fundo';
+    document.getElementById('mo_th_liq').textContent = papeis ? 'Vencimento' : 'Liquidez';
+    document.getElementById('mo_incl_liq_lbl').style.display = papeis || fundo ? 'none' : 'inline-flex';
     document.querySelectorAll('#msgtab-banco .mo-so-cliente').forEach(el => el.style.display = fundo ? 'none' : '');
     document.querySelectorAll('#msgtab-banco .mo-so-fundo').forEach(el => el.style.display = fundo ? '' : 'none');
-    document.getElementById('mo_rows_titulo').textContent = fundo ? 'Clientes' : 'Fundos / ativos';
+    document.getElementById('mo_rows_titulo').textContent = fundo ? 'Clientes' : papeis ? 'Papéis de renda fixa' : 'Fundos / ativos';
     document.getElementById('mo_paste_label').textContent = fundo
       ? 'Cole aqui as linhas (Nome, Conta, Valor separados por tab)'
+      : papeis ? 'Cole aqui as linhas (Código, Produto, Vencimento, Valor separados por tab; o vencimento é opcional)'
       : 'Cole aqui as linhas (CNPJ, Fundo, Liquidez, Valor separados por tab; a liquidez é opcional)';
-    document.getElementById('mo_paste').placeholder = fundo ? 'Daniel Souza\t12345\tR$ 24.000,00' : '38.226.673/0001-37\tMENESTYS I FIC FIDC RL\tR$ 24.000,00';
+    document.getElementById('mo_paste').placeholder = fundo ? 'Daniel Souza\t12345\tR$ 24.000,00'
+      : papeis ? 'NTSD18\tDEB NTS - NOV/2030\t22/11/2030\tR$ 2.700,00' : '38.226.673/0001-37\tMENESTYS I FIC FIDC RL\tR$ 24.000,00';
     document.getElementById('mo_rows_hint').textContent = fundo
       ? 'Ao digitar o nome de um cliente, a conta dele na instituição escolhida é preenchida automaticamente.'
+      : papeis ? 'Ao digitar um código cadastrado, o nome e o vencimento são preenchidos automaticamente (e vice-versa). O vencimento pode ser digitado como dd/mm/aaaa.'
       : 'Ao digitar um CNPJ ou código cadastrado, o nome e a liquidez são preenchidos automaticamente (e vice-versa).';
     moRender();
   }
@@ -7506,7 +7589,11 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       cnpj: moFmtCnpj(tr.querySelector('.mo-cnpj').value),
       fundo: tr.querySelector('.mo-fundo').value.trim(),
       liquidez: tr.querySelector('.mo-liq').value.trim()
-    })).filter(l => l.cnpj || l.fundo || l.valor || l.total);
+    })).map(l => {
+      if (!moPapeis()) return l;
+      const venc = moNormVenc(l.liquidez);
+      return { ...l, venc, liquidez: venc ? (moVencDe(venc) ? 'Venc. ' + venc : venc) : '' };
+    }).filter(l => l.cnpj || l.fundo || l.valor || l.total);
   }
 
   function moLimpar() {
@@ -7558,23 +7645,24 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       const iCnpj = cols.findIndex(c => moSoDigitos(c).length === 14);
       const iValor = cols.findIndex((c, i) => i !== iCnpj && /^(R\$\s*)?[\d.,]+$/.test(c));
       // Liquidez: "D+30", "D + 30", "Venc. 28/08/2030" ou uma data; código (CRA…, ticker) cadastrado vira o CNPJ
-      const ehLiq = c => /^(d\s*\+\s*\d+|venc|\d{2}\/\d{2}\/\d{4}$)/i.test(c);
+      const ehLiq = c => /^(d\s*\+\s*\d+|venc|\d{2}\/\d{2}\/\d{4}$|\d{4}-\d{2}-\d{2}$)/i.test(c);
       let textos = cols.filter((c, i) => i !== iCnpj && i !== iValor);
-      const liqBruta = textos.find(ehLiq) || '', liquidez = msgNormLiq(liqBruta);
+      const liqBruta = textos.find(ehLiq) || '', liquidez = /^\d{4}-/.test(liqBruta) ? 'Venc. ' + moNormVenc(liqBruta) : msgNormLiq(liqBruta);
       textos = textos.filter(c => c !== liqBruta);
-      const codigo = iCnpj < 0 && textos.length > 1 && msgAtivoPorCodigo(textos[0]) ? textos.shift() : '';
+      const codigo = iCnpj < 0 && textos.length > 1 && (moPapeis() || msgAtivoPorCodigo(textos[0])) ? textos.shift() : '';
       const fundo = textos[0] || '';
       if (iCnpj < 0 && iValor < 0 && !extras[li].total) return;
       // Reaproveita a última linha se ela estiver vazia
       const ultima = document.querySelector('#mo_rows tr:last-child');
       const vazia = ultima && [...ultima.querySelectorAll('input')].every(i => !i.value.trim());
-      const d = { cnpj: iCnpj >= 0 ? moFmtCnpj(cols[iCnpj]) : codigo, fundo, liquidez, valor: iValor >= 0 ? moParseValor(cols[iValor]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', ...extras[li] };
+      const d = { cnpj: iCnpj >= 0 ? moFmtCnpj(cols[iCnpj]) : codigo, fundo, liquidez: moPapeis() ? moVencDe(liquidez) || liquidez : liquidez, valor: iValor >= 0 ? moParseValor(cols[iValor]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', ...extras[li] };
       if (vazia) ultima.remove();
       moAddRow(d);
       n++;
     });
     if (n) { gset('mo_paste', ''); document.getElementById('mo_paste_box').style.display = 'none'; showFb2('moFb', `✓ ${n} linha(s) importada(s).`, 'success'); }
-    else showFb2('moFb', moModo() === 'fundo' ? 'Nenhuma linha reconhecida. Use colunas Nome, Conta e Valor.' : 'Nenhuma linha reconhecida. Use colunas CNPJ, Fundo e Valor.', 'error');
+    else showFb2('moFb', moModo() === 'fundo' ? 'Nenhuma linha reconhecida. Use colunas Nome, Conta e Valor.'
+      : moPapeis() ? 'Nenhuma linha reconhecida. Use colunas Código, Produto, Vencimento e Valor.' : 'Nenhuma linha reconhecida. Use colunas CNPJ, Fundo e Valor.', 'error');
   }
 
   // Pedido que fecha todas as versões da ordem (tabela, imagem, texto e WhatsApp)
@@ -7615,13 +7703,21 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         cels: l => [l.nome, l.conta]
       };
     }
+    const titulo = `${ordem} – CLIENTE ${(gv('mo_nome') || '[NOME]').toUpperCase()}`;
+    const infos = [['Data da ordem:', data], ...(gv('mo_conta') ? [['Conta:', gv('mo_conta')]] : [])];
+    const rotValor = g => g.op === 'resgate' ? 'Valor do Resgate (R$)' : 'Valor da Aplicação (R$)';
+    if (moPapeis()) return {
+      ...base, modo: 'cliente', papeis: true, titulo, infos,
+      colunasGrupo: g => ['Código', 'Produto', 'Vencimento', rotValor(g)],
+      alinhar: ['left', 'left', 'center'],
+      cels: l => [l.cnpj, l.fundo, l.venc || '']
+    };
     // Coluna Liquidez só quando marcada e com ao menos uma linha preenchida
     const comLiq = inclLiq && linhas.some(l => l.liquidez);
     return {
       ...base, modo: 'cliente',
-      titulo: `${ordem} – CLIENTE ${(gv('mo_nome') || '[NOME]').toUpperCase()}`,
-      infos: [['Data da ordem:', data], ...(gv('mo_conta') ? [['Conta:', gv('mo_conta')]] : [])],
-      colunasGrupo: g => ['CNPJ', 'Fundo', ...(comLiq ? ['Liquidez'] : []), g.op === 'resgate' ? 'Valor do Resgate (R$)' : 'Valor da Aplicação (R$)'],
+      titulo, infos,
+      colunasGrupo: g => ['CNPJ', 'Fundo', ...(comLiq ? ['Liquidez'] : []), rotValor(g)],
       alinhar: ['right', 'left', 'left'],
       cels: l => [l.cnpj, l.fundo, ...(comLiq ? [l.liquidez] : [])]
     };
@@ -7677,7 +7773,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const linha = l => o.modo === 'fundo'
       ? `• ${l.nome}${l.conta ? ` (conta ${l.conta})` : ''}: ${moValorTxt(l)}`
       : `• ${l.fundo || l.cnpj}${l.fundo && l.cnpj ? ` (${l.cnpj})` : ''}: ${moValorTxt(l)}` +
-        (o.cels(l)[2] ? ` · liquidez ${o.cels(l)[2]}` : '');
+        (o.cels(l)[2] ? ` · ${o.papeis ? 'vencimento' : 'liquidez'} ${o.cels(l)[2]}` : '');
     return [`*${o.titulo}*`, ...o.infos.map(([k, v]) => `${k} ${v}`),
       ...o.grupos.flatMap(g => ['', ...(g.rotulo ? [`*${g.rotulo}*`] : []),
         ...g.linhas.map(linha),
@@ -7704,6 +7800,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const lembrarFundo = (cnpj, nome, liquidez) => {
       const k = msgChaveAtivo(cnpj);
       if (!nome || !k) return;
+      // Na XP, CDB/LCA/LCI recém-emitidos vêm só com o tipo no lugar do código: não guarda.
+      if (/^(CDB|LCA|LCI|LCD|LF|LIG)$/i.test(String(cnpj).trim())) return;
       const doCatalogo = (window.EH_ATIVOS_CATALOGO || []).find(x => msgChaveAtivo(x[0]) === k)?.[2];
       const liq = liquidez && liquidez !== MSG_LIQ_BOLSA && liquidez !== doCatalogo ? liquidez : '';
       const f = msgLib.fundos.find(x => msgChaveAtivo(x.cnpj) === k);
