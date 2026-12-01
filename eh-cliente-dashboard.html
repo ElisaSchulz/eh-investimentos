@@ -2099,6 +2099,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
                 <option value="cliente">Um cliente, vários fundos</option>
                 <option value="fundo">Um fundo, vários clientes</option>
                 <option value="papeis">Papéis renda fixa (um cliente)</option>
+                <option value="combo">Fundos e papéis renda fixa (um cliente)</option>
               </select>
             </div>
             <div class="upload-field"><label>Instituição</label>
@@ -2124,7 +2125,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         <div class="upload-panel">
           <h3 id="mo_rows_titulo">Fundos / ativos</h3>
           <table class="ord-rows mo-so-cliente">
-            <thead><tr><th style="width:20%;" id="mo_th_cnpj">CNPJ</th><th id="mo_th_fundo">Fundo</th><th style="width:15%;" id="mo_th_liq">Liquidez</th><th style="width:20%;">Valor (R$)</th><th class="mo-so-misto" style="width:13%;display:none;">Operação</th><th></th></tr></thead>
+            <thead><tr><th class="mo-so-combo" style="width:11%;display:none;">Tipo</th><th style="width:20%;" id="mo_th_cnpj">CNPJ</th><th id="mo_th_fundo">Fundo</th><th style="width:15%;" id="mo_th_liq">Liquidez</th><th style="width:20%;">Valor (R$)</th><th class="mo-so-misto" style="width:13%;display:none;">Operação</th><th></th></tr></thead>
             <tbody id="mo_rows"></tbody>
           </table>
           <table class="ord-rows mo-so-fundo" style="display:none;">
@@ -7431,7 +7432,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   // Liga CNPJ/código, nome e liquidez de um ativo (linha da tabela ou ativo da ordem por fundo).
   // Preencher: completa o campo vazio. Trocar de ativo (ex.: Porto → Denali): o CNPJ/nome e a
   // liquidez do ativo anterior são substituídos pelos do novo (ou apagados, se o novo não estiver cadastrado).
-  function moLigarAtivo(cnpj, fundo, liq) {
+  function moLigarAtivo(cnpj, fundo, liq, papel = moPapeis) {
     const ativoDe = (c, n) => msgAtivoPorCodigo(c) || msgAtivoPorNome(n);
     const mesmo = (a, b) => a && b && msgChaveAtivo(a.cnpj) === msgChaveAtivo(b.cnpj);
     let ant = { c: cnpj.value, n: fundo.value };
@@ -7451,17 +7452,17 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           : msgChaveAtivo(outro.value) === msgChaveAtivo(antigo.cnpj)));
         if (novo) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
         else if (doAntigo) outro.value = '';
-        const l = moLiqAuto(cnpj.value, fundo.value);
+        const l = moLiqAuto(cnpj.value, fundo.value, papel());
         liq.value = l;
         liq.dataset.auto = l;
       } else {
         if (novo && !outro.value.trim()) outro.value = origem === 'cnpj' ? novo.nome : novo.cnpj;
-        msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value));
+        msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value, papel()));
       }
       ant = { c: cnpj.value, n: fundo.value };
       moRender();
     };
-    cnpj.addEventListener('change', () => { cnpj.value = moFmtCnpj(cnpj.value); aplicar('cnpj'); });
+    cnpj.addEventListener('change', () => { cnpj.value = moFmtCnpj(cnpj.value); cnpj.dispatchEvent(new Event('mo-codigo')); aplicar('cnpj'); });
     fundo.addEventListener('change', () => aplicar('fundo'));
     // O "antes" é o que estava no campo quando ele ganhou o foco (vale também para valores postos pelo código).
     [cnpj, fundo].forEach(el => el.addEventListener('focus', () => { ant = { c: cnpj.value, n: fundo.value }; }));
@@ -7471,16 +7472,29 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const id = ++moRowSeq;
     const tr = document.createElement('tr');
     tr.id = 'mo-row-' + id;
+    // No modo "fundos e papéis", cada linha diz se é fundo (CNPJ, liquidez) ou papel (código, vencimento).
+    const classe = d.classe || (moSoDigitos(d.cnpj || '').length === 14 || !moModoComPapel() ? 'fundo' : 'papel');
     tr.innerHTML = `
+      <td class="mo-so-combo"${moCombo() ? '' : ' style="display:none;"'}><select class="mo-classe"><option value="fundo">Fundo</option><option value="papel">Papel RF</option></select></td>
       <td><input type="text" class="mo-cnpj" placeholder="00.000.000/0000-00" value="${escHtml(d.cnpj || '')}" /></td>
       <td><input type="text" class="mo-fundo" list="mo_fundos_list" placeholder="Nome do fundo" value="${escHtml(d.fundo || '')}" /></td>
       <td><input type="text" class="mo-liq" placeholder="D+30" value="${escHtml(d.liquidez || '')}" /></td>` +
       moCelulasValor(d, id);
     const cnpj = tr.querySelector('.mo-cnpj'), fundo = tr.querySelector('.mo-fundo'), liq = tr.querySelector('.mo-liq');
+    const sel = tr.querySelector('.mo-classe');
+    sel.value = classe;
+    tr.dataset.papel = moLinhaPapel(tr) ? '1' : '0';
     [cnpj, fundo, liq].forEach(el => el.addEventListener('input', moRender));
-    liq.addEventListener('change', () => { liq.value = moPapeis() ? moNormVenc(liq.value) : msgNormLiq(liq.value); moRender(); });
-    moLigarAtivo(cnpj, fundo, liq);
-    if (!d.liquidez && (d.cnpj || d.fundo)) msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value));
+    liq.addEventListener('change', () => { liq.value = moLinhaPapel(tr) ? moNormVenc(liq.value) : msgNormLiq(liq.value); moRender(); });
+    sel.addEventListener('change', () => { sel.dataset.manual = '1'; moConverterLinha(tr); moRender(); });
+    // CNPJ digitado vira fundo; código vira papel (até a pessoa escolher o tipo à mão).
+    cnpj.addEventListener('mo-codigo', () => {
+      if (!moCombo() || sel.dataset.manual || !cnpj.value.trim()) return;
+      sel.value = moSoDigitos(cnpj.value).length === 14 ? 'fundo' : 'papel';
+      moConverterLinha(tr);
+    });
+    moLigarAtivo(cnpj, fundo, liq, () => moLinhaPapel(tr));
+    if (!d.liquidez && (d.cnpj || d.fundo)) msgPreencherLiq(liq, moLiqAuto(cnpj.value, fundo.value, moLinhaPapel(tr)));
     moAjustarLinha(tr);
     moLigarValor(tr, d, 'mo_rows');
     document.getElementById('mo_rows').appendChild(tr);
@@ -7501,46 +7515,59 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     if (/^\d{5}$/.test(t)) return moVencDe(msgNormLiq('D+' + t));
     return moVencDe(msgNormLiq(t)) || t;
   }
-  // O que vai sozinho na coluna: a liquidez do ativo, ou só o vencimento no modo papéis.
-  const moLiqAuto = (cnpj, fundo) => { const l = msgLiquidezPara(cnpj, fundo); return moPapeis() ? moVencDe(l) : l; };
+  // "Fundos e papéis renda fixa": as duas coisas na mesma ordem, cada linha com o seu tipo.
+  const moCombo = () => moModo() === 'combo';
+  const moModoComPapel = () => moPapeis() || moCombo();
+  const moLinhaPapel = tr => moPapeis() || (moCombo() && tr.querySelector('.mo-classe').value === 'papel');
+  // O que vai sozinho na coluna: a liquidez do ativo, ou só o vencimento numa linha de papel.
+  const moLiqAuto = (cnpj, fundo, papel = moPapeis()) => { const l = msgLiquidezPara(cnpj, fundo); return papel ? moVencDe(l) : l; };
+  // A linha passou de fundo para papel (ou o contrário): a coluna troca entre liquidez e vencimento.
+  function moConverterLinha(tr) {
+    const papel = moLinhaPapel(tr);
+    if ((tr.dataset.papel === '1') !== papel) {
+      const liq = tr.querySelector('.mo-liq');
+      const v = papel ? moVencDe(msgNormLiq(liq.value)) : (liq.value.trim() ? 'Venc. ' + moNormVenc(liq.value) : '');
+      liq.value = v || moLiqAuto(tr.querySelector('.mo-cnpj').value, tr.querySelector('.mo-fundo').value, papel);
+      liq.dataset.auto = liq.value;
+      tr.dataset.papel = papel ? '1' : '0';
+    }
+    moAjustarLinha(tr);
+  }
 
-  // Rótulos e exemplos da linha conforme o modo (cliente ou papéis).
+  // Rótulos e exemplos da linha conforme o tipo (fundo ou papel).
   function moAjustarLinha(tr) {
-    const p = moPapeis();
+    const p = moLinhaPapel(tr);
     tr.querySelector('.mo-cnpj').placeholder = p ? 'Código (ex.: NTSD18)' : '00.000.000/0000-00';
     tr.querySelector('.mo-fundo').placeholder = p ? 'Nome do papel' : 'Nome do fundo';
     tr.querySelector('.mo-liq').placeholder = p ? 'dd/mm/aaaa' : 'D+30';
   }
 
-  let moModoAnterior = 'cliente';
   function moModoChange() {
-    const fundo = moModo() === 'fundo', papeis = moPapeis();
-    // Entre "cliente" e "papéis" as linhas ficam; a coluna troca entre liquidez e vencimento.
-    if (!fundo && moModoAnterior !== moModo() && moModoAnterior !== 'fundo') {
-      document.querySelectorAll('#mo_rows tr').forEach(tr => {
-        const liq = tr.querySelector('.mo-liq');
-        const v = papeis ? moVencDe(msgNormLiq(liq.value)) : (liq.value.trim() ? 'Venc. ' + moNormVenc(liq.value) : '');
-        liq.value = v || moLiqAuto(tr.querySelector('.mo-cnpj').value, tr.querySelector('.mo-fundo').value);
-        liq.dataset.auto = liq.value;
-        moAjustarLinha(tr);
-      });
-    }
-    moModoAnterior = moModo();
-    document.getElementById('mo_th_cnpj').textContent = papeis ? 'Código' : 'CNPJ';
-    document.getElementById('mo_th_fundo').textContent = papeis ? 'Produto' : 'Fundo';
-    document.getElementById('mo_th_liq').textContent = papeis ? 'Vencimento' : 'Liquidez';
+    const fundo = moModo() === 'fundo', papeis = moPapeis(), combo = moCombo();
+    document.querySelectorAll('#msgtab-banco .mo-so-combo').forEach(el => el.style.display = combo ? '' : 'none');
+    // Entre os modos de um cliente as linhas ficam; a coluna troca entre liquidez e vencimento.
+    // Ao entrar no modo "fundos e papéis", cada linha mantém o que já era.
+    if (!fundo) document.querySelectorAll('#mo_rows tr').forEach(tr => {
+      if (combo) tr.querySelector('.mo-classe').value = tr.dataset.papel === '1' ? 'papel' : 'fundo';
+      moConverterLinha(tr);
+    });
+    document.getElementById('mo_th_cnpj').textContent = papeis ? 'Código' : combo ? 'CNPJ / código' : 'CNPJ';
+    document.getElementById('mo_th_fundo').textContent = papeis ? 'Produto' : combo ? 'Fundo / produto' : 'Fundo';
+    document.getElementById('mo_th_liq').textContent = papeis ? 'Vencimento' : combo ? 'Liquidez / vencimento' : 'Liquidez';
     document.getElementById('mo_incl_liq_lbl').style.display = papeis || fundo ? 'none' : 'inline-flex';
     document.querySelectorAll('#msgtab-banco .mo-so-cliente').forEach(el => el.style.display = fundo ? 'none' : '');
     document.querySelectorAll('#msgtab-banco .mo-so-fundo').forEach(el => el.style.display = fundo ? '' : 'none');
-    document.getElementById('mo_rows_titulo').textContent = fundo ? 'Clientes' : papeis ? 'Papéis de renda fixa' : 'Fundos / ativos';
+    document.getElementById('mo_rows_titulo').textContent = fundo ? 'Clientes' : papeis ? 'Papéis de renda fixa' : combo ? 'Fundos e papéis de renda fixa' : 'Fundos / ativos';
     document.getElementById('mo_paste_label').textContent = fundo
       ? 'Cole aqui as linhas (Nome, Conta, Valor separados por tab)'
+      : combo ? 'Cole aqui as linhas (CNPJ ou código, nome, liquidez ou vencimento, valor). Linha com CNPJ vira fundo; com código, papel.'
       : papeis ? 'Cole aqui as linhas (Código, Produto, Vencimento, Valor separados por tab; o vencimento é opcional)'
       : 'Cole aqui as linhas (CNPJ, Fundo, Liquidez, Valor separados por tab; a liquidez é opcional)';
     document.getElementById('mo_paste').placeholder = fundo ? 'Daniel Souza\t12345\tR$ 24.000,00'
       : papeis ? 'NTSD18\tDEB NTS - NOV/2030\t22/11/2030\tR$ 2.700,00' : '38.226.673/0001-37\tMENESTYS I FIC FIDC RL\tR$ 24.000,00';
     document.getElementById('mo_rows_hint').textContent = fundo
       ? 'Ao digitar o nome de um cliente, a conta dele na instituição escolhida é preenchida automaticamente.'
+      : combo ? 'Cada linha tem o tipo: Fundo (CNPJ e liquidez) ou Papel RF (código e vencimento). O tipo é escolhido pelo CNPJ ou código digitado, e dá para trocar à mão. A tabela sai com os fundos e os papéis em blocos separados.'
       : papeis ? 'Ao digitar um código cadastrado, o nome e o vencimento são preenchidos automaticamente (e vice-versa). O vencimento pode ser digitado como dd/mm/aaaa.'
       : 'Ao digitar um CNPJ ou código cadastrado, o nome e a liquidez são preenchidos automaticamente (e vice-versa).';
     moRender();
@@ -7588,9 +7615,10 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       ...moLinhaBase(tr),
       cnpj: moFmtCnpj(tr.querySelector('.mo-cnpj').value),
       fundo: tr.querySelector('.mo-fundo').value.trim(),
-      liquidez: tr.querySelector('.mo-liq').value.trim()
+      liquidez: tr.querySelector('.mo-liq').value.trim(),
+      classe: moLinhaPapel(tr) ? 'papel' : 'fundo'
     })).map(l => {
-      if (!moPapeis()) return l;
+      if (l.classe !== 'papel') return l;
       const venc = moNormVenc(l.liquidez);
       return { ...l, venc, liquidez: venc ? (moVencDe(venc) ? 'Venc. ' + venc : venc) : '' };
     }).filter(l => l.cnpj || l.fundo || l.valor || l.total);
@@ -7649,13 +7677,14 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       let textos = cols.filter((c, i) => i !== iCnpj && i !== iValor);
       const liqBruta = textos.find(ehLiq) || '', liquidez = /^\d{4}-/.test(liqBruta) ? 'Venc. ' + moNormVenc(liqBruta) : msgNormLiq(liqBruta);
       textos = textos.filter(c => c !== liqBruta);
-      const codigo = iCnpj < 0 && textos.length > 1 && (moPapeis() || msgAtivoPorCodigo(textos[0])) ? textos.shift() : '';
+      const codigo = iCnpj < 0 && textos.length > 1 && (moModoComPapel() || msgAtivoPorCodigo(textos[0])) ? textos.shift() : '';
+      const papelColado = moPapeis() || (moCombo() && iCnpj < 0);
       const fundo = textos[0] || '';
       if (iCnpj < 0 && iValor < 0 && !extras[li].total) return;
       // Reaproveita a última linha se ela estiver vazia
       const ultima = document.querySelector('#mo_rows tr:last-child');
       const vazia = ultima && [...ultima.querySelectorAll('input')].every(i => !i.value.trim());
-      const d = { cnpj: iCnpj >= 0 ? moFmtCnpj(cols[iCnpj]) : codigo, fundo, liquidez: moPapeis() ? moVencDe(liquidez) || liquidez : liquidez, valor: iValor >= 0 ? moParseValor(cols[iValor]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', ...extras[li] };
+      const d = { cnpj: iCnpj >= 0 ? moFmtCnpj(cols[iCnpj]) : codigo, fundo, classe: papelColado ? 'papel' : 'fundo', liquidez: papelColado ? moVencDe(liquidez) || liquidez : liquidez, valor: iValor >= 0 ? moParseValor(cols[iValor]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', ...extras[li] };
       if (vazia) ultima.remove();
       moAddRow(d);
       n++;
@@ -7684,10 +7713,14 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const data = d ? d.toLocaleDateString('pt-BR') : '';
     const fundoModo = moModo() === 'fundo';
     const linhas = fundoModo ? moLinhasFundo() : moLinhas();
-    const grupos = tipo === 'misto'
+    let grupos = tipo === 'misto'
       ? [['resgate', 'RESGATE'], ['compra', 'APLICAÇÃO']]
           .map(([op, rotulo]) => ({ rotulo, op, linhas: linhas.filter(l => l.op === op) })).filter(g => g.linhas.length)
       : [{ rotulo: '', op: tipo, linhas }];
+    // Fundos e papéis: cada grupo se divide em fundos e papéis, cada um com as suas colunas e o seu total.
+    if (moCombo() && !fundoModo) grupos = grupos.flatMap(g => [['fundo', 'FUNDOS'], ['papel', 'PAPÉIS DE RENDA FIXA']]
+      .map(([classe, nome]) => ({ ...g, classe, rotulo: g.rotulo ? `${g.rotulo} · ${nome}` : nome, linhas: g.linhas.filter(l => l.classe === classe) }))
+      .filter(x => x.linhas.length));
     const base = { tipo, data, linhas, grupos };
     const inclLiq = document.getElementById('mo_incl_liq').checked;
     if (fundoModo) {
@@ -7712,8 +7745,16 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       alinhar: ['left', 'left', 'center'],
       cels: l => [l.cnpj, l.fundo, l.venc || '']
     };
-    // Coluna Liquidez só quando marcada e com ao menos uma linha preenchida
-    const comLiq = inclLiq && linhas.some(l => l.liquidez);
+    // Coluna Liquidez só quando marcada e com ao menos uma linha de fundo preenchida
+    const comLiq = inclLiq && linhas.some(l => l.classe !== 'papel' && l.liquidez);
+    if (moCombo()) return {
+      ...base, modo: 'cliente', combo: true, titulo, infos,
+      colunasGrupo: g => g.classe === 'papel' ? ['Código', 'Produto', 'Vencimento', rotValor(g)]
+        : ['CNPJ', 'Fundo', ...(comLiq ? ['Liquidez'] : []), rotValor(g)],
+      alinhar: ['right', 'left', 'left'],
+      alinharDe: l => l.classe === 'papel' ? ['left', 'left', 'center'] : ['right', 'left', 'left'],
+      cels: l => l.classe === 'papel' ? [l.cnpj, l.fundo, l.venc || ''] : [l.cnpj, l.fundo, ...(comLiq ? [l.liquidez] : [])]
+    };
     return {
       ...base, modo: 'cliente',
       titulo, infos,
@@ -7732,13 +7773,13 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const tabelas = o.grupos.map(g => {
       const col = o.colunasGrupo(g);
       // Na ordem de resgate e compra, a tabela de aplicação sai em verde-azulado
-      const [cor, corClara] = g.rotulo && g.op === 'compra' ? ['#1B6F6F', '#d3e7e7'] : ['#203864', '#d9e1f2'];
+      const [cor, corClara] = o.tipo === 'misto' && g.op === 'compra' ? ['#1B6F6F', '#d3e7e7'] : ['#203864', '#d9e1f2'];
       // Larguras: 3 colunas (texto, texto, valor) ou 4 com a liquidez
       const larg = col.length > 3 ? ['22%', '38%', '16%', '24%'] : ['28%', '40%', '32%'];
       const linhas = g.linhas.map((l, i) => {
         const bg = i % 2 ? '#f2f2f2' : '#ffffff';
         return `<tr style="background:${bg};">` +
-          o.cels(l).map((v, j) => `<td style="${td}text-align:${o.alinhar[j]};color:#000;">${escHtml(v)}</td>`).join('') +
+          o.cels(l).map((v, j) => `<td style="${td}text-align:${(o.alinharDe ? o.alinharDe(l) : o.alinhar)[j]};color:#000;">${escHtml(v)}</td>`).join('') +
           `<td style="${td}text-align:right;color:#0000ff;">${moValorTxt(l)}</td></tr>`;
       }).join('');
       return (g.rotulo ? `<div style="${f}font-size:12pt;font-weight:bold;color:${cor};margin:14px 0 4px;">${g.rotulo}</div>` : '') +
@@ -7773,7 +7814,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const linha = l => o.modo === 'fundo'
       ? `• ${l.nome}${l.conta ? ` (conta ${l.conta})` : ''}: ${moValorTxt(l)}`
       : `• ${l.fundo || l.cnpj}${l.fundo && l.cnpj ? ` (${l.cnpj})` : ''}: ${moValorTxt(l)}` +
-        (o.cels(l)[2] ? ` · ${o.papeis ? 'vencimento' : 'liquidez'} ${o.cels(l)[2]}` : '');
+        (o.cels(l)[2] ? ` · ${o.papeis || l.classe === 'papel' ? 'vencimento' : 'liquidez'} ${o.cels(l)[2]}` : '');
     return [`*${o.titulo}*`, ...o.infos.map(([k, v]) => `${k} ${v}`),
       ...o.grupos.flatMap(g => ['', ...(g.rotulo ? [`*${g.rotulo}*`] : []),
         ...g.linhas.map(linha),
@@ -7783,7 +7824,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   function moRender() {
     const o = moDados();
     document.getElementById('mo_total').textContent = o.tipo === 'misto'
-      ? (o.grupos.map(g => (g.rotulo === 'RESGATE' ? 'Resgate ' : 'Compra ') + moTotalTxt(g.linhas)).join(' · ') || moFmtValor(0))
+      ? ([['resgate', 'Resgate '], ['compra', 'Compra ']].map(([op, nome]) => { const ls = o.linhas.filter(l => l.op === op); return ls.length ? nome + moTotalTxt(ls) : ''; })
+          .filter(Boolean).join(' · ') || moFmtValor(0))
       : moTotalTxt(o.linhas);
     document.getElementById('mo_preview').innerHTML = moTabelaHtml(o);
   }
@@ -7926,9 +7968,10 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         ['TOTAL', ...Array(o.colunasGrupo(g).length - 2).fill(''), totalCel(g.linhas)]])];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     const ini = o.infos.length + 1;
-    const nCol = o.colunasGrupo(o.grupos[0]).length;
-    for (let r = ini; r < aoa.length; r++) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c: nCol - 1 })];
+    // Fundos e papéis podem ter número de colunas diferente: a mais larga define as larguras.
+    const nCol = Math.max(...o.grupos.map(g => o.colunasGrupo(g).length));
+    for (let r = ini; r < aoa.length; r++) for (let c = 0; c < nCol; c++) {
+      const cell = ws[XLSX.utils.encode_cell({ r, c })];
       if (cell && typeof cell.v === 'number') cell.z = '"R$" #,##0.00';
     }
     ws['!cols'] = nCol > 3 ? [{ wch: 22 }, { wch: 42 }, { wch: 16 }, { wch: 24 }] : [{ wch: 22 }, { wch: 42 }, { wch: 24 }];
