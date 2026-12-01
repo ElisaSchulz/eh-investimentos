@@ -549,11 +549,13 @@ def handle_riza(page, asset):
     return events
 
 
-def handle_ot_site(page, asset):
+def handle_ot_site(page, asset, tid=None):
     """www.oliveiratrust.com.br/.../historico-valores/{id}
-    Usa a API JSON services-ft (histórico diário de PU, paginado)."""
-    tid = asset["url"].split("historico-valores/")[-1].split("?")[0].strip("/")
-    page.goto(asset["url"], wait_until="domcontentloaded", timeout=60000)
+    Usa a API JSON services-ft (histórico diário de PU, paginado). O id é o mesmo "tit"
+    dos links antigos api-site.../pu_hist.php?ativo=...&tit=..."""
+    tid = tid or asset["url"].split("historico-valores/")[-1].split("?")[0].strip("/")
+    page.goto(f"https://www.oliveiratrust.com.br/investidor/ativos/historico-valores/{tid}",
+              wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(1500)  # deixa o app carregar (define contexto/headers)
     base = f"https://services-ft.oliveiratrust.com.br/app/v1/titulos/historico_pu/{tid}"
     headers = {"Accept": "application/json", "Referer": "https://www.oliveiratrust.com.br/"}
@@ -581,16 +583,28 @@ def handle_ot_site(page, asset):
             d = date_iso(r.get("data"))
             amort = num_br(r.get("amort_pgto"))
             juros = num_br(r.get("juros_pgto"))
+            # a OT já lista os próximos pagamentos (projetados)
+            st = "Liquidado" if d and d <= date.today().isoformat() else "Previsto"
             if amort and amort > 0:
                 events.append(ev(asset, "Oliveira Trust", d, "Amortização", valor=amort,
-                                 status="Liquidado"))
+                                 status=st))
             if juros and juros > 0:
                 events.append(ev(asset, "Oliveira Trust", d, "Juros", valor=juros,
-                                 status="Liquidado"))
+                                 status=st))
         if not rows:
             break
         page_no += 1
     return events
+
+
+def handle_ot_api_navegador(page, asset):
+    """Links antigos api-site.oliveiratrust.com.br/fiduciario/pu_hist.php?ativo=..&tit=..
+    Do GitHub esse endereço não responde (tempo esgotado), então lê pelo mesmo caminho
+    do site novo (services-ft), que usa o mesmo id "tit"."""
+    tit = parse_qs(urlparse(asset["url"]).query).get("tit", [None])[0]
+    if not tit:
+        raise RuntimeError("link da Oliveira Trust sem o parâmetro tit")
+    return handle_ot_site(page, asset, tid=tit)
 
 
 def handle_vortx(asset):
@@ -621,11 +635,10 @@ def handle_vortx(asset):
 # Orquestração
 # ---------------------------------------------------------------------------
 
-STATIC_SOURCES = {"ot-api", "ecoagro", "habitasec", "pentagono", "vortx", "opea"}
-BROWSER_SOURCES = {"anbima", "riza", "ot-site"}
+STATIC_SOURCES = {"ecoagro", "habitasec", "pentagono", "vortx", "opea"}
+BROWSER_SOURCES = {"anbima", "riza", "ot-site", "ot-api"}
 
 STATIC_HANDLERS = {
-    "ot-api": handle_ot_api,
     "ecoagro": handle_ecoagro,
     "habitasec": handle_habitasec,
     "pentagono": handle_pentagono,
@@ -636,7 +649,20 @@ BROWSER_HANDLERS = {
     "anbima": handle_anbima,
     "riza": handle_riza,
     "ot-site": handle_ot_site,
+    "ot-api": handle_ot_api_navegador,
 }
+
+
+def url_anbima(codigo):
+    """Agenda do papel na ANBIMA, para usar quando a fonte principal falha."""
+    c = codigo.upper().replace(" ", "")
+    if c.startswith("DEB."):
+        return f"https://data.anbima.com.br/debentures/{c[4:]}/agenda"
+    if re.match(r"^(CRA|CRI)[0-9A-Z]{8,}$", c):
+        return f"https://data.anbima.com.br/certificado-de-recebiveis/{c}/agenda"
+    if re.match(r"^\d{2}[A-Z]\d{7}$", c):  # CRI sem o prefixo
+        return f"https://data.anbima.com.br/certificado-de-recebiveis/CRI{c}/agenda"
+    return None
 
 
 def _ler_tsv(texto):
@@ -645,7 +671,7 @@ def _ler_tsv(texto):
         if not (row.get("url") or "").strip() or not (row.get("codigo") or "").strip():
             continue
         assets.append({"codigo": row["codigo"].strip(), "nome": (row.get("nome") or "").strip(),
-                       "url": row["url"].strip()})
+                       "url": row["url"].strip(), "meses": (row.get("meses") or "").strip()})
     return assets
 
 
@@ -681,11 +707,20 @@ def periodo(mes):
     return d_ini, d_fim
 
 
+def _msg_publica(msg, asset):
+    """Mensagem de erro para o log público: sem URL e sem o código do ativo."""
+    msg = re.sub(r"https?://\S+", "<url>", msg)
+    for parte in (asset.get("codigo") or "", (asset.get("codigo") or "").replace("DEB. ", "")):
+        if parte:
+            msg = msg.replace(parte, "<codigo>")
+    return re.sub(r"\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,}\b", "<codigo>", msg)
+
+
 def coletar(assets, headed=False):
     for a in assets:
         a["source"] = source_key(a["url"])
     all_events, status_rows = [], []
-    need_browser = any(a["source"] in BROWSER_SOURCES for a in assets)
+    need_browser = bool(assets)  # também usado no plano B pela ANBIMA
     browser = ctx = pw = None
     if need_browser:
         from playwright.sync_api import sync_playwright
@@ -713,6 +748,33 @@ def coletar(assets, headed=False):
                             page.close()
                 else:
                     raise RuntimeError(f"fonte desconhecida: {src}")
+            except Exception as e:
+                evs, erro = [], e
+            else:
+                erro = None
+            try:
+                if not evs and src != "anbima":
+                    # plano B: a agenda do mesmo papel na ANBIMA
+                    alt = url_anbima(a["codigo"])
+                    if alt:
+                        page = ctx.new_page()
+                        try:
+                            evs = handle_anbima(page, dict(a, url=alt))
+                        except Exception:
+                            evs = []
+                        finally:
+                            page.close()
+                        if evs:
+                            src_ok = "anbima (plano B)"
+                            all_events.extend(evs)
+                            status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
+                                                "status": "OK", "eventos": len(evs),
+                                                "mensagem": "fonte principal falhou; dados da ANBIMA",
+                                                "url": alt})
+                            print(f"[{i}/{len(assets)}] {src:<9} ok via {src_ok}", flush=True)
+                            continue
+                if erro:
+                    raise erro
                 all_events.extend(evs)
                 status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
                                     "status": "OK" if evs else "SEM EVENTOS", "eventos": len(evs),
@@ -723,7 +785,7 @@ def coletar(assets, headed=False):
                 msg = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
                 status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
                                     "status": "FALHA", "eventos": 0, "mensagem": msg, "url": a["url"]})
-                ok = "FALHA: " + msg[:120]
+                ok = "FALHA: " + _msg_publica(msg, a)[:120]
             # log público: só a posição e a fonte, nunca o código
             print(f"[{i}/{len(assets)}] {src:<9} {ok}", flush=True)
     finally:
@@ -736,7 +798,109 @@ def coletar(assets, headed=False):
     return all_events, status_rows
 
 
-def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
+PERIODICIDADES = [(45, "Mensal"), (75, "Bimestral"), (110, "Trimestral"), (200, "Semestral"),
+                  (400, "Anual")]
+FOLGA_DIAS = 5  # pagamento que escorrega para o dia útil seguinte
+
+
+def ler_meses(texto):
+    """Coluna "meses" da lista (a agenda da Elisa): "Mensal", "5 - 11", "2 - 5 - 8 - 11",
+    "Anual - 6", "Bullet". Devolve (conjunto de meses ou None se vazio, rótulo)."""
+    t = (texto or "").strip()
+    if not t:
+        return None, ""
+    if t.lower().startswith("mensal"):
+        return set(range(1, 13)), "Mensal"
+    if t.lower().startswith("bullet"):
+        return set(), "Bullet (só no vencimento)"
+    nums = {int(n) for n in re.findall(r"\d{1,2}", t) if 1 <= int(n) <= 12}
+    return nums, t
+
+
+def meses_do_periodo(ini, fim):
+    out, d = set(), date(ini.year, ini.month, 1)
+    while d <= fim:
+        out.add(d.month)
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return out
+
+
+def conferencia(df, status_rows, d_ini, d_fim, meses_por_ativo=None):
+    """Para cada ativo: devia pagar no período? Pagou (veio valor)?
+    "Devia pagar" = tem evento de juros/amortização na agenda dentro do período, ou a
+    periodicidade dos pagamentos passados (mensal, trimestral, semestral...) aponta uma
+    data no período. Se a lista tem a coluna "meses" (a agenda da Elisa), ela manda: o ativo
+    é esperado quando um mês do período está entre os meses dela. Devolve (tabela, contagens)."""
+    import pandas as pd
+    from statistics import median
+    ini, fim = pd.Timestamp(d_ini), pd.Timestamp(d_fim)
+    meses_por_ativo = meses_por_ativo or {}
+    meses_periodo = meses_do_periodo(d_ini, d_fim)
+    pag = df[df["evento"].isin(["Juros", "Amortização", "Amortização Extraordinária", "Vencimento"])]
+    linhas = []
+    for st in status_rows:
+        cod = st["codigo"]
+        e = pag[pag["codigo"] == cod]
+        com_valor = e[e["valor"].fillna(0) > 0]
+        na_janela = e[(e["data_evento"] >= ini) & (e["data_evento"] <= fim)]
+        pagos = na_janela[na_janela["valor"].fillna(0) > 0]
+        datas = sorted(set(com_valor["data_evento"].dropna()))
+        periodicidade, proxima = "", None
+        if len(datas) >= 2:
+            dias = median([(b - a).days for a, b in zip(datas, datas[1:])])
+            periodicidade = next((n for lim, n in PERIODICIDADES if dias <= lim), "Irregular")
+            passadas = [d for d in datas if d < ini]
+            meses = round(dias / 30.4)
+            if passadas and meses >= 1:
+                # anda de N em N meses a partir do último pagamento antes do período
+                k = 1
+                proxima = passadas[-1] + pd.DateOffset(months=meses)
+                while proxima < ini:
+                    k += 1
+                    proxima = passadas[-1] + pd.DateOffset(months=meses * k)
+        venceu = (not e[(e["evento"] == "Vencimento") & (e["data_evento"] < ini)].empty
+                  or (bool(datas) and datas[-1] < ini - pd.Timedelta(days=730)))
+        pela_agenda = not na_janela.empty
+        pela_periodicidade = (proxima is not None and not venceu
+                              and proxima <= fim + pd.Timedelta(days=FOLGA_DIAS))
+        meses_ela, rotulo_ela = ler_meses(meses_por_ativo.get(cod, ""))
+        obs = ""
+        if meses_ela is not None:
+            pela_planilha = bool(meses_ela & meses_periodo)
+            esperado = pela_planilha or (not meses_ela and pela_agenda)  # bullet: só se a agenda mostrar
+            motivo = f"meses informados ({rotulo_ela})" if esperado else ""
+            if st["status"] == "OK" and pela_planilha and na_janela.empty and proxima is None:
+                obs = "a fonte não mostra evento neste período"
+            elif st["status"] == "OK" and not pela_planilha and not pagos.empty:
+                obs = "pagou fora dos meses informados: conferir a coluna meses"
+            periodicidade = rotulo_ela
+        else:
+            esperado = pela_agenda or pela_periodicidade
+            motivo = ("na agenda" if pela_agenda else
+                      f"pela periodicidade (próximo ~{proxima:%d/%m/%Y})" if pela_periodicidade else "")
+        if st["status"] != "OK":
+            situacao = "FONTE SEM DADOS"
+        elif not pagos.empty:
+            situacao = "PAGO"
+        elif esperado:
+            situacao = "FALTANDO"
+        else:
+            situacao = "SEM PAGAMENTO NO PERÍODO"
+        ultimo = com_valor[com_valor["data_evento"] <= fim]["data_evento"].max()
+        linhas.append({"situacao": situacao, "codigo": cod, "nome": st["nome"], "fonte": st["fonte"],
+                       "periodicidade": periodicidade, "esperado_por": motivo,
+                       "ultimo_pagamento": ultimo if pd.notna(ultimo) else None,
+                       "juros": float(pagos[pagos["evento"] == "Juros"]["valor"].sum()) or None,
+                       "amortizacao": float(pagos[pagos["evento"] != "Juros"]["valor"].sum()) or None,
+                       "observacao": obs, "mensagem": st.get("mensagem", "")})
+    tab = pd.DataFrame(linhas)
+    ordem = {"FALTANDO": 0, "FONTE SEM DADOS": 1, "PAGO": 2, "SEM PAGAMENTO NO PERÍODO": 3}
+    tab = tab.sort_values(["situacao", "codigo"], key=lambda c: c.map(ordem) if c.name == "situacao" else c)
+    cont = tab["situacao"].value_counts().to_dict()
+    return tab, cont
+
+
+def montar_planilha(events, status_rows, d_ini, d_fim, caminho, meses_por_ativo=None):
     import pandas as pd
     cols = ["codigo", "nome", "tipo", "fonte", "data_evento", "data_liquidacao",
             "evento", "percentual", "valor", "status", "saldo_devedor", "url"]
@@ -786,6 +950,9 @@ def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
                 [["codigo", "nome", "tipo", "grupo", "data_evento", "valor", "percentual", "status", "fonte"]]
                 .rename(columns={"grupo": "evento"}).sort_values(["data_evento", "codigo"]))
 
+    conf, cont = conferencia(df, status_rows, d_ini, d_fim, meses_por_ativo)
+    esperados = cont.get("PAGO", 0) + cont.get("FALTANDO", 0)
+
     st = pd.DataFrame(status_rows, columns=["codigo", "nome", "fonte", "status", "eventos", "mensagem", "url"])
     st["ordem"] = st["status"].map({"FALHA": 0, "SEM EVENTOS": 1}).fillna(2)
     st = st.sort_values(["ordem", "fonte", "codigo"]).drop(columns="ordem")
@@ -795,15 +962,24 @@ def montar_planilha(events, status_rows, d_ini, d_fim, caminho):
         ws = xl.sheets["Resumo"]
         ws["A1"] = (f"Juros e amortizações pagos de {d_ini:%d/%m/%Y} a {d_fim:%d/%m/%Y} "
                     f"(pela data do evento). Valores por unidade do papel.")
-        ws["A2"] = (f"{(st['status'] == 'OK').sum()} de {len(st)} ativos coletados. "
-                    f"Os que falharam estão no topo da aba Status.")
+        ws["A2"] = (f"Esperados no período: {esperados} de {len(st)} ativos. "
+                    f"Pagos (com valor): {cont.get('PAGO', 0)}. Faltando: {cont.get('FALTANDO', 0)}. "
+                    f"Fonte sem dados: {cont.get('FONTE SEM DADOS', 0)}. "
+                    f"Sem pagamento previsto: {cont.get('SEM PAGAMENTO NO PERÍODO', 0)}. "
+                    f"Detalhes na aba Conferencia.")
+        conf.to_excel(xl, sheet_name="Conferencia", index=False, startrow=2)
+        wc = xl.sheets["Conferencia"]
+        wc["A1"] = (f"Conferência de {d_ini:%d/%m/%Y} a {d_fim:%d/%m/%Y}: {esperados} ativos deviam pagar "
+                    f"(pela agenda ou pela periodicidade); {cont.get('PAGO', 0)} vieram com valor.")
+        wc["A2"] = ("FALTANDO = devia pagar e veio sem valor (conferir à mão). FONTE SEM DADOS = a fonte "
+                    "não respondeu. SEM PAGAMENTO NO PERÍODO = esperado vir vazio.")
         janela.to_excel(xl, sheet_name="Eventos", index=False)
         fonte.to_excel(xl, sheet_name="Fonte", index=False)
         if not prox.empty:
             prox.to_excel(xl, sheet_name="Proximos", index=False)
         st.to_excel(xl, sheet_name="Status", index=False)
         _format_workbook(xl)
-    return resumo, st
+    return resumo, st, cont
 
 
 def main(mes=None):
@@ -819,13 +995,15 @@ def main(mes=None):
     else:
         rotulo = f"{d_ini:%Y-%m-%d} a {d_fim:%Y-%m-%d}"
     caminho = os.path.join(pasta_saida(ano, m), f"Juros e Amortizacoes {rotulo}.xlsx")
-    resumo, st = montar_planilha(events, status_rows, d_ini, d_fim, caminho)
+    meses = {a["codigo"]: a.get("meses", "") for a in assets}
+    resumo, st, cont = montar_planilha(events, status_rows, d_ini, d_fim, caminho, meses)
 
     por_fonte = Counter((s["fonte"], s["status"]) for s in status_rows)
     for (fonte, status), n in sorted(por_fonte.items()):
         print(f"  {fonte:<9} {status:<12} {n}")
     falhas = int((st["status"] != "OK").sum())
     print(f"{len(resumo)} ativos com pagamento no período; total de {len(events)} eventos coletados.")
+    print("Conferência: " + ", ".join(f"{k.lower()} {v}" for k, v in sorted(cont.items())))
     if falhas:
         print(f"Aviso: {falhas} de {len(st)} ativos sem dados — veja a aba Status da planilha.")
     return [caminho]
@@ -835,7 +1013,7 @@ def _format_workbook(xl):
     from openpyxl.worksheet.table import Table, TableStyleInfo
     from openpyxl.utils import get_column_letter
     for name, ws in xl.sheets.items():
-        inicio = 3 if name == "Resumo" else 1
+        inicio = 3 if name in ("Resumo", "Conferencia") else 1
         for col in ws.iter_cols(min_row=inicio):
             letter = get_column_letter(col[0].column)
             width = 12

@@ -6237,7 +6237,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   // Listas lidas pelas tarefas, no bucket privado (config/...): o repositório é público
   const TM_LISTAS = [
     { arquivo: 'ativos_cra.tsv', titulo: 'CRA, CRI e debêntures', tarefa: 'Juros e amortizações',
-      formato: 'o assets.tsv do cra-scraper: colunas codigo, nome e url separadas por TAB', colunas: ['codigo', 'nome', 'url'] },
+      formato: 'o assets.tsv do cra-scraper: colunas codigo, nome e url separadas por TAB, e opcionalmente meses (Mensal, 5 - 11, Anual - 6, Bullet), usada na conferência do mês', colunas: ['codigo', 'nome', 'url'] },
     { arquivo: 'tickers_fiis.txt', titulo: 'FIIs', tarefa: 'Rendimentos de FIIs',
       formato: 'o tickers.txt: um ticker por linha (ex.: KNCR11)', colunas: null },
   ];
