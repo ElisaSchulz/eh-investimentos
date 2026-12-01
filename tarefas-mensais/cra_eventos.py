@@ -681,6 +681,15 @@ def periodo(mes):
     return d_ini, d_fim
 
 
+def _msg_publica(msg, asset):
+    """Mensagem de erro para o log público: sem URL e sem o código do ativo."""
+    msg = re.sub(r"https?://\S+", "<url>", msg)
+    for parte in (asset.get("codigo") or "", (asset.get("codigo") or "").replace("DEB. ", "")):
+        if parte:
+            msg = msg.replace(parte, "<codigo>")
+    return re.sub(r"\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,}\b", "<codigo>", msg)
+
+
 def coletar(assets, headed=False):
     for a in assets:
         a["source"] = source_key(a["url"])
@@ -723,7 +732,7 @@ def coletar(assets, headed=False):
                 msg = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
                 status_rows.append({"codigo": a["codigo"], "nome": a["nome"], "fonte": src,
                                     "status": "FALHA", "eventos": 0, "mensagem": msg, "url": a["url"]})
-                ok = "FALHA: " + msg[:120]
+                ok = "FALHA: " + _msg_publica(msg, a)[:120]
             # log público: só a posição e a fonte, nunca o código
             print(f"[{i}/{len(assets)}] {src:<9} {ok}", flush=True)
     finally:
