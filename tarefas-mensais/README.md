@@ -24,7 +24,7 @@ na aba **Tarefas Mensais** do admin do site.
 - **Nada nos scripts.** As datas são calculadas a partir do mês de referência.
 - `fundos.csv`: atualizar `cota_referencia` (ponto como decimal) e `data_referencia`
   (AAAA-MM-DD) com as cotas do extrato. É a conferência da aba Controle.
-- Listas de ativos: `ativos_b3.csv` (B3), `fundos.csv` (UCITS), `fundos_brasil.csv` (CNPJs da aba
+- Listas de ativos: `ativos_b3.csv` (B3; a lista enviada no admin em `config/ativos_b3.txt` tem preferência), `fundos.csv` (UCITS), `fundos_brasil.csv` (CNPJs da aba
   Cotas da EH Base Unica) e `CONJUNTOS` no topo de `etfs.py`.
 
 ## Planilha EH Base Unica (abas Dados e Cotas)

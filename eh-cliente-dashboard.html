@@ -6325,10 +6325,13 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       formato: 'o assets.tsv do cra-scraper: colunas codigo, nome e url separadas por TAB, e opcionalmente meses (Mensal, 5 - 11, Anual - 6, Bullet), usada na conferência do mês', colunas: ['codigo', 'nome', 'url'] },
     { arquivo: 'tickers_fiis.txt', titulo: 'FIIs', tarefa: 'Rendimentos de FIIs',
       formato: 'o tickers.txt: um ticker por linha (ex.: KNCR11)', colunas: null },
+    { arquivo: 'ativos_b3.txt', titulo: 'Ações, FIIs e ETFs da B3', tarefa: 'Cotas B3 e Dados da planilha',
+      formato: 'um .txt com um ticker por linha (ex.: PETR4) ou TICKER;nome, ou o cabeçalho de tickers da tabela de cotações colado numa linha só. Sem essa lista, vale a lista padrão do site', colunas: null, tickers: true },
   ];
 
   function tmListaContar(l, texto) {
-    const linhas = texto.replace(/^\uFEFF/, '').split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+    const linhas = texto.replace(/^\uFEFF/, '').split(/\r?\n/).map(x => x.split('#')[0].trim()).filter(x => x && !x.startsWith('#'));
+    if (l.tickers) return new Set(linhas.filter(x => !/^ticker/i.test(x)).flatMap(x => x.includes(';') ? [x.split(';')[0].trim().toUpperCase()] : x.replace(/,/g, ' ').split(/\s+/).map(t => t.toUpperCase())).filter(Boolean)).size;
     return l.colunas ? linhas.slice(1).filter(x => x.split('\t').length >= 3).length : linhas.length;
   }
 
