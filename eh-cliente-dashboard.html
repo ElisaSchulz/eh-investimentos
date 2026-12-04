@@ -19,6 +19,7 @@
   <script src="eh-analise-fundos.js?v=2026-11-24b"></script>
   <script src="eh-historico-ordens.js?v=2026-11-27a"></script>
   <script src="eh-movimentacoes.js?v=2026-11-27a"></script>
+  <script src="eh-come-cotas.js?v=2026-12-04a"></script>
   <style>
     :root {
       /* Navy & accent palette — aligned to index.html */
@@ -429,7 +430,7 @@
     .mobile-drawer-divider { height: 1px; background: var(--rule); margin: 0.8rem 0; }
 
     /* ── EXTRATOS ── */
-    .broker-selector { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--rule); border:1px solid var(--rule-strong); margin-bottom:2rem; }
+    .broker-selector { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:1px; background:var(--rule); border:1px solid var(--rule-strong); margin-bottom:2rem; }
     .broker-btn { padding:1.4rem 1.6rem; background:var(--navy-2); cursor:pointer; transition:background 0.2s, border-color 0.2s; font-family:'Manrope',sans-serif; border:none; text-align:left; position: relative; }
     .broker-btn:hover { background:var(--navy-warm); }
     .broker-btn.active { background:var(--navy-warm); }
@@ -1629,10 +1630,17 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           <span class="broker-btn-name">EQI / BTG</span>
           <span class="broker-btn-sub">Extrato da Conta Investimento</span>
         </button>
+        <button class="broker-btn" id="btnXPCC" onclick="extSelectBroker('XPCC')">
+          <span class="broker-btn-name">XP Come-Cotas</span>
+          <span class="broker-btn-sub">Extrato de Cotista Consolidado</span>
+        </button>
       </div>
 
       <div class="eqi-notice-dash" id="eqiNotice">
         <strong style="color:var(--white);">Modo EQI/BTG:</strong> faça upload do <strong style="color:var(--white);">Extrato da Conta Investimento</strong> (PDF longo com todas as seções). Os valores de resgates e amortizações serão automaticamente substituídos pelos valores brutos.
+      </div>
+      <div class="eqi-notice-dash" id="xpccNotice">
+        <strong style="color:var(--white);">Modo XP Come-Cotas:</strong> faça upload do <strong style="color:var(--white);">Extrato de Cotista Consolidado</strong> da XP (um PDF por cliente). Saem só as linhas de <strong style="color:var(--white);">Antecipação de IR (Come-Cotas)</strong> de cada fundo, com as mesmas colunas do modo XP e uma aba por cliente. Aplicações e resgates ficam de fora porque já estão no Extrato de Conta Depósito. O CNPJ vem da Tabela de Produtos XP e, se o fundo não estiver lá, da lista mestre de fundos.
       </div>
 
       <!-- Upload -->
@@ -2373,9 +2381,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const mapBox = document.getElementById('extMappingBox');
     if (viewId === 'extratos' && mapBox) {
       document.getElementById('extMappingSlot').after(mapBox);
-      document.getElementById('btnXP').classList.toggle('active', extCurrentBroker === 'XP');
-      document.getElementById('btnEQI').classList.toggle('active', extCurrentBroker === 'EQI');
-      document.getElementById('eqiNotice').classList.toggle('visible', extCurrentBroker === 'EQI');
+      if (extCurrentBroker !== 'XP') extComeCotas = false; // a tela Movimentações trocou para EQI
+      extMarcarBroker();
     }
     if (viewId === 'movimentacoes' && mapBox) document.getElementById('movMappingSlot').appendChild(mapBox);
     if (viewId === 'extratos') extLoadMappingFromSupabase();
@@ -3999,6 +4006,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   let extSelectedFiles = [];
   let extAllProcessedRows = [];
   let extCurrentBroker = 'XP';
+  // Modo "XP Come-Cotas" (eh-come-cotas.js): usa a Tabela de Produtos XP, então extCurrentBroker fica 'XP'
+  let extComeCotas = false;
   let extMappingSaveTimer = null;
 
   // Default mappings
@@ -4480,12 +4489,19 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   ];
 
   // ── Broker selector ──
+  function extMarcarBroker() {
+    const b = extComeCotas ? 'XPCC' : extCurrentBroker;
+    document.getElementById('btnXP').classList.toggle('active', b === 'XP');
+    document.getElementById('btnEQI').classList.toggle('active', b === 'EQI');
+    document.getElementById('btnXPCC').classList.toggle('active', b === 'XPCC');
+    document.getElementById('eqiNotice').classList.toggle('visible', b === 'EQI');
+    document.getElementById('xpccNotice').classList.toggle('visible', b === 'XPCC');
+  }
   function extSelectBroker(broker) {
-    extCurrentBroker = broker;
-    document.getElementById('btnXP').classList.toggle('active', broker === 'XP');
-    document.getElementById('btnEQI').classList.toggle('active', broker === 'EQI');
-    document.getElementById('eqiNotice').classList.toggle('visible', broker === 'EQI');
-    document.getElementById('extMappingBrokerLabel').textContent = '— ' + (broker === 'XP' ? 'XP' : 'EQI/BTG');
+    extComeCotas = broker === 'XPCC';
+    extCurrentBroker = extComeCotas ? 'XP' : broker;
+    extMarcarBroker();
+    document.getElementById('extMappingBrokerLabel').textContent = '— ' + (extCurrentBroker === 'XP' ? 'XP' : 'EQI/BTG');
     extLoadMappingFromSupabase();
     extSelectedFiles = [];
     document.getElementById('extFileList').innerHTML = '';
@@ -5100,6 +5116,13 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       plabel.textContent=`Processando ${i+1} de ${extSelectedFiles.length}: ${f.name}`;
       extLog(`── ${f.name}`,'head'); extSetFileStatus(f,'processando...','');
       try {
+        if (extComeCotas) {
+          const rc=await extProcessComeCotas(f,mapping);
+          extAllProcessedRows.push(rc);
+          extLog(`${rc.rows.length} come-cotas · aba: "${rc.sheetName}"`,rc.rows.length?'ok':'warn');
+          extSetFileStatus(f,`✓ ${rc.rows.length} come-cotas`,'file-status-ok');
+          continue;
+        }
         const text=await extExtractText(f);
         // Modo XP aceita os dois layouts: o antigo e o novo (datas/valores
         // espaçados). Usa o parser que encontrar mais transações.
@@ -5133,6 +5156,26 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     plabel.textContent=`Concluído — ${extAllProcessedRows.length} de ${extSelectedFiles.length} arquivo(s)`;
     if (extAllProcessedRows.length>0) { extRenderPreview(extAllProcessedRows); extLog(`Pronto! ${extAllProcessedRows.length} aba(s) gerada(s).`,'ok'); }
     document.getElementById('extBtnProcess').disabled=false;
+  }
+
+  // ── Modo XP Come-Cotas: Extrato de Cotista Consolidado da XP (leitor em eh-come-cotas.js) ──
+  // Só as linhas "Antecipação de IR (Come-Cotas)", no formato das linhas do modo XP
+  async function extProcessComeCotas(f, mapping) {
+    const doc = ccParse(await ccExtractPages(f));
+    const sheetName = (doc.cliente || f.name.replace(/\.pdf$/i,'').replace(/[_-]/g,' ')).slice(0,31);
+    extLog(`Cliente: "${sheetName}"${doc.periodo ? ' · ' + doc.periodo : ''}`, doc.cliente ? 'ok' : 'warn');
+    if (!doc.movimentos.length) extLog('Nenhuma movimentação de fundo encontrada. É o Extrato de Cotista Consolidado da XP?','err');
+    const rows = [];
+    for (const m of doc.movimentos.filter(m => m.tipo === 'Come-Cotas')) {
+      let cnpj = extLookupCNPJ(m.fundo, mapping), fonte = '';
+      if (cnpj === '—') { const hit = ctMasterLookup(m.fundo); if (hit) { cnpj = hit.cnpj; fonte = ' (lista mestre)'; } }
+      const valorIR = m.bruto || m.ir;
+      extLog(`  · ${m.dataMov} ${m.fundo.slice(0,45)}: IR R$ ${valorIR.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} · ${cnpj === '—' ? 'sem CNPJ, inclua na Tabela de Produtos XP' : cnpj + fonte}`, cnpj === '—' ? 'warn' : '');
+      rows.push({ dataMov: m.dataMov, dataLiq: m.dataCotizacao, historico: `${m.historico} - ${m.fundo}`,
+        valor: -valorIR, saldo: null, tipo: 'Come-Cotas', cnpj, isGross: true, needsGross: false });
+    }
+    if (doc.movimentos.length && !rows.length) extLog('Sem come-cotas no período (a aba sai só com o cabeçalho)','warn');
+    return { sheetName, rows, filename: f.name };
   }
 
   // Caixa onde os leitores escrevem o log; o Extratos → Movimentações (eh-movimentacoes.js) troca para a dele
@@ -5199,7 +5242,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       XLSX.utils.book_append_sheet(wb,ws,name);
     }
     const today=new Date().toISOString().slice(0,10);
-    XLSX.writeFile(wb,`extratos_${extCurrentBroker.toLowerCase()}_${today}.xlsx`);
+    XLSX.writeFile(wb,`extratos_${extComeCotas?'come-cotas_xp':extCurrentBroker.toLowerCase()}_${today}.xlsx`);
   }
 
   // ═══════════════════════════════════════════════════════
