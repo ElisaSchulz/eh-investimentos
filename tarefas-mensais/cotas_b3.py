@@ -1,13 +1,15 @@
 """
 Cotas (fechamento sem ajuste de proventos) dos ativos da B3 em todos os pregões
 do mês. Saída: Excel com as datas na coluna A e os ativos nas colunas, na ordem
-da lista ativos_b3.csv (linha 1 com o nome, linha 2 com o ticker).
+da lista de ativos (linha 1 com o nome, linha 2 com o ticker).
 
 Rodar no Spyder: botão Run. Por padrão pega todos os pregões do mês anterior.
 Para outro mês, preencha MES (ex.: "2026-10"). Para um intervalo específico,
 preencha DATA_INICIO e DATA_FIM (ex.: "2026-10-01" e "2026-10-20").
 
-Para incluir ou tirar ativos, edite ativos_b3.csv (ticker;nome).
+Para incluir ou tirar ativos: no admin do site, Tarefas Mensais → Listas das tarefas →
+"Ações, FIIs e ETFs da B3" (fica em config/ativos_b3.txt no bucket privado e vale para
+esta tarefa e para a de dados da planilha). Sem essa lista, vale ativos_b3.csv (ticker;nome).
 """
 import os
 import sys
@@ -19,7 +21,7 @@ import pandas as pd
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
-from comum import ler_csv, limites_do_mes, mes_referencia, nome_mes, pasta_saida
+from comum import carregar_ativos_b3, limites_do_mes, mes_referencia, nome_mes, pasta_saida
 
 # ------------------------------------------------------------------ parâmetros
 MES = None          # None = mês anterior. Ou "AAAA-MM".
@@ -54,7 +56,7 @@ def main(mes=MES):
         inicio = date.fromisoformat(DATA_INICIO)
     if DATA_FIM:
         fim = date.fromisoformat(DATA_FIM)
-    ativos = ler_csv("ativos_b3.csv")
+    ativos = carregar_ativos_b3()
     tickers = list(ativos["ticker"])
     print(f"Cotas B3 de {len(tickers)} ativos, {inicio:%d/%m/%Y} a {fim:%d/%m/%Y}")
 
