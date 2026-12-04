@@ -1640,7 +1640,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         <strong style="color:var(--white);">Modo EQI/BTG:</strong> faça upload do <strong style="color:var(--white);">Extrato da Conta Investimento</strong> (PDF longo com todas as seções). Os valores de resgates e amortizações serão automaticamente substituídos pelos valores brutos.
       </div>
       <div class="eqi-notice-dash" id="xpccNotice">
-        <strong style="color:var(--white);">Modo XP Come-Cotas:</strong> faça upload do <strong style="color:var(--white);">Extrato de Cotista Consolidado</strong> da XP (um PDF por cliente). Saem só as linhas de <strong style="color:var(--white);">Antecipação de IR (Come-Cotas)</strong> de cada fundo, com as mesmas colunas do modo XP e uma aba por cliente. Aplicações e resgates ficam de fora porque já estão no Extrato de Conta Depósito. O CNPJ vem da Tabela de Produtos XP e, se o fundo não estiver lá, da lista mestre de fundos.
+        <strong style="color:var(--white);">Modo XP Come-Cotas:</strong> faça upload do <strong style="color:var(--white);">Extrato de Cotista Consolidado</strong> da XP (um PDF por cliente). Saem só as linhas de <strong style="color:var(--white);">Antecipação de IR (Come-Cotas)</strong> de cada fundo, com as mesmas colunas do modo XP e uma aba por cliente. O valor do IR sai positivo (na base ele vira negativo). Aplicações e resgates ficam de fora porque já estão no Extrato de Conta Depósito. O CNPJ vem da Tabela de Produtos XP e, se o fundo não estiver lá, da lista mestre de fundos.
       </div>
 
       <!-- Upload -->
@@ -5172,7 +5172,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       const valorIR = m.bruto || m.ir;
       extLog(`  · ${m.dataMov} ${m.fundo.slice(0,45)}: IR R$ ${valorIR.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} · ${cnpj === '—' ? 'sem CNPJ, inclua na Tabela de Produtos XP' : cnpj + fonte}`, cnpj === '—' ? 'warn' : '');
       rows.push({ dataMov: m.dataMov, dataLiq: m.dataCotizacao, historico: `${m.historico} - ${m.fundo}`,
-        valor: -valorIR, saldo: null, tipo: 'Come-Cotas', cnpj, isGross: true, needsGross: false });
+        valor: valorIR, saldo: null, tipo: 'Come-Cotas', cnpj, isGross: true, needsGross: false });
     }
     if (doc.movimentos.length && !rows.length) extLog('Sem come-cotas no período (a aba sai só com o cabeçalho)','warn');
     return { sheetName, rows, filename: f.name };
