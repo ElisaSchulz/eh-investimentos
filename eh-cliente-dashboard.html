@@ -4828,6 +4828,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     // FIPs (nov/2026): "AMORTIZACAO - RBR INFRA CDI FIP RL - CE..."
     if (/^AMORTIZA[ÇC][ÃA]O\s*[-–]/.test(u.trim())) return 'Amortização';
     if (u.includes('CUPOM')) return 'Juros CRA/CRI';
+    if (u.includes('RECEBIMENTO DE JUROS')) return 'Juros';          // "RECEBIMENTO DE JUROS - NTNB - VCTO: ..."
+    if (/^EMISS[AÃ]O\s*[-–]/.test(u.trim())) return 'Compra';       // BTG: "EMISSAO - CDB BANCO BTG PACTUAL S.A. .."
     if (u.includes('VLR. AMORTIZ')||u.includes('VLR . AMORTIZ')) return 'Amortização CRI/CRA';
     if (u.includes('VENCIMENTO')) return 'Vencimento CRA/CRI';
     if (u.includes('RENDIMENTO')) return 'Rendimento';

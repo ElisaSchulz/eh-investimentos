@@ -144,8 +144,13 @@
   // Número da conta, só para saber qual PDF abrir ao conferir (não vai para a aba Movimentacoes).
   // XP: "Conta Depósito - 0000000"; EQI: "Conta investimento 000000000"; senão, os dígitos do nome do arquivo.
   function acharConta(text, nomeArq) {
-    const t = String(text || '').replace(/\s+/g, ' ');
-    const m = t.match(/Conta\s+(?:Dep[oó]sito|Investimento|Corrente)\s*[-:nº°]*\s*(\d[\d.\-]{3,})/i) || t.match(/\bConta\s*[:nº°]+\s*(\d[\d.\-]{3,})/i);
+    // EQI: o PDF.js lê "Cont\u0000 investimento 005526390" (glifo do "a"); e "CONTA CORRENTE 0.09%" da
+    // distribuição da carteira não é conta (vinha "0.09" na coluna Conta)
+    const t = String(text || '').replace(/\s*\u0000/g, 'a').replace(/\s+/g, ' ');
+    const num = '(\\d[\\d.\\-]{3,})(?![\\d.,]*\\s*%)';
+    const m = t.match(new RegExp('C\\s?onta\\s+(?:Dep[oó]sito|Investimento)\\s*[-:nº°]*\\s*' + num, 'i'))
+      || t.match(new RegExp('C\\s?onta\\s+Corrente\\s*[-:nº°]*\\s*' + num, 'i'))
+      || t.match(new RegExp('\\bC\\s?onta\\s*[:nº°]+\\s*' + num, 'i'));
     if (m) return m[1].replace(/[.\-]$/, '');
     const f = String(nomeArq || '').match(/(\d{5,})/);
     return f ? f[1] : '';
