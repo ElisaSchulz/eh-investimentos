@@ -4841,10 +4841,11 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     const parts = flat.split(/ovimenta.{0,5}o\s*[-–]\s*/i);
     for (let pi = 1; pi < parts.length; pi++) {
       const part = parts[pi];
-      const nameMatch = part.match(/^([A-Za-z][A-Za-z0-9\s\.\-ÁÉÍÓÚÂÊÎÔÛÃÕÀÇáéíóúâêîôûãõàç]{2,80}?)(?=\s+\d{2}\/\d{2}\/|\s+[Dd]\s*[Aa])/);
+      // \u0000 = glifo que o PDF.js não traduz ("MAG R end\u0000 F ix\u0000 FI" = "MAG Renda Fixa FI"); sem ele a seção era ignorada
+      const nameMatch = part.match(/^([A-Za-z][A-Za-z0-9\s\.\-\u0000ÁÉÍÓÚÂÊÎÔÛÃÕÀÇáéíóúâêîôûãõàç]{2,80}?)(?=\s+\d{2}\/\d{2}\/|\s+[Dd]\s*[Aa])/);
       if (!nameMatch) continue;
-      const fundName = nameMatch[1].trim().toUpperCase();
-      const totalIdx = part.search(/[Tt]\s*otal\s+de\s+[Aa]|[Tt]\s*otal\s+de\s+[Rr]/i);
+      const fundName = nameMatch[1].replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+      const totalIdx = part.search(/[Tt]\s*otal\s+de\s+[AaRrCcJj]/);  // CRA/CRI/Debênture: "Total de Compras/Juros"
       const secText = totalIdx >= 0 ? part.slice(0, totalIdx) : part;
       // "RESGATE REF. APLIC. 30/03/2026": a data da aplicação original fica no meio da linha e não
       // pode virar o começo de outra transação (senão o resgate inteiro se perdia e o valor ia líquido)
@@ -4855,6 +4856,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         const dPos = dates[di].index; const dEnd = di+1<dates.length?dates[di+1].index:secText.length;
         const seg = secText.slice(dPos, dEnd); const dateStr = dates[di][0]; const segU = seg.toUpperCase();
         let tipo = null;
+        // "RESGATE IR REF. APLIC. ... (COME COTAS)" é IR, não resgate em dinheiro (somava no resgate do mesmo dia)
+        if (/COME\s*-?\s*COTAS|RESGATE\s+IR\b/.test(segU)) continue;
         if (segU.includes('RESGATE')) tipo = 'RESGATE';
         else if (segU.includes('AMORTIZA')) tipo = 'AMORTIZAÇÃO';
         else if (segU.includes('APLICA')) tipo = 'APLICAÇÃO';
@@ -5027,6 +5030,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       if(needsGross){const found=extFindEQIGross(fundMovs,desc,valor,tipo);if(found!==null){valorFinal=valor<0?-found:found;isGross=true;}}
       // Aquisição de cotas não tem IR: o valor da conta corrente já é o bruto (Elisa, 07/12/2026)
       if(tipo==='Integralização') isGross=true;
+      // Fundo listado ("AMORTIZACAO - RBR INFRA CDI FIP RL - CETIP"): não tem seção de movimentação, igual a RENDIMENTO - ... - CETIP
+      if(tipo==='Amortização' && !isGross && /^AMORTIZA[ÇC][ÃA]O\s*[-–]/.test(desc.toUpperCase().trim())) isGross=true;
       const cnpj=['IRRF','IOF'].includes(tipo)?'—':extLookupCNPJ(desc,mapping);
       rows.push({dataMov:dateNorm,dataLiq:dateNorm,historico:desc,valor:valorFinal,valorLiq:valor,saldo:saldo??0,tipo,cnpj,isGross,needsGross});
     }
