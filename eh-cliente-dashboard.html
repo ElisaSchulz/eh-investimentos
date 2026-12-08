@@ -5037,7 +5037,33 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       const cnpj=['IRRF','IOF'].includes(tipo)?'—':extLookupCNPJ(desc,mapping);
       rows.push({dataMov:dateNorm,dataLiq:dateNorm,historico:desc,valor:valorFinal,valorLiq:valor,saldo:saldo??0,tipo,cnpj,isGross,needsGross});
     }
+    extEQIBrutoDividido(rows, fundMovs);
     return rows;
+  }
+  // Um resgate na seção do fundo pode vir em 2+ linhas na conta corrente (ex.: Compass "PCO - A" e "PCO - C",
+  // 25.216,71 + 10.309,35 = líquido 35.526,06 do "RESGATE TOTAL"). Junta as linhas sem bruto do mesmo dia e tipo,
+  // acha o movimento cujo líquido bate com a soma (até 5 dias de diferença) e reparte o bruto na proporção do líquido.
+  function extEQIBrutoDividido(rows, fundMovs) {
+    const dia = s => { const [d,m,a] = s.split('/').map(Number); return Date.UTC(a, m-1, d) / 86400000; };
+    const grupos = {};
+    rows.forEach(r => { if (r.needsGross && !r.isGross && r.tipo !== 'Integralização') (grupos[r.tipo+'|'+r.dataMov] = grupos[r.tipo+'|'+r.dataMov] || []).push(r); });
+    Object.values(grupos).forEach(g => {
+      if (g.length < 2) return;
+      const alvo = g[0].tipo === 'Resgate' ? 'RESGATE' : 'AMORTIZAÇÃO';
+      const soma = g.reduce((a, r) => a + Math.abs(r.valorLiq), 0);
+      for (const movs of Object.values(fundMovs)) {
+        const porDia = {};
+        movs.filter(m => m.tipo === alvo).forEach(m => { const t = porDia[m.date] = porDia[m.date] || { bruto: 0, liq: 0 }; t.bruto += m.bruto; t.liq += m.liq; });
+        const hit = Object.entries(porDia).find(([d, t]) => Math.abs(t.liq - soma) < 0.02 && Math.abs(dia(d) - dia(g[0].dataMov)) <= 5);
+        if (!hit) continue;
+        const bruto = Math.round(hit[1].bruto * 100) / 100; let resto = bruto;
+        g.forEach((r, i) => {
+          const b = i === g.length - 1 ? Math.round(resto * 100) / 100 : Math.round(bruto * Math.abs(r.valorLiq) / soma * 100) / 100;
+          resto -= b; r.valor = r.valorLiq < 0 ? -b : b; r.isGross = true;
+        });
+        return;
+      }
+    });
   }
   function extParseEQI(text, mapping) {
     const fundMovs = extParseEQIFundMovs(text);
