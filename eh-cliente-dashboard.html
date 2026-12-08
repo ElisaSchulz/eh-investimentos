@@ -5025,6 +5025,8 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       const tipo=extClassifyTipoEQI(desc); const needsGross=(tipo==='Resgate'||tipo==='Amortização'||tipo==='Integralização');
       let valorFinal=valor; let isGross=!needsGross;
       if(needsGross){const found=extFindEQIGross(fundMovs,desc,valor,tipo);if(found!==null){valorFinal=valor<0?-found:found;isGross=true;}}
+      // Aquisição de cotas não tem IR: o valor da conta corrente já é o bruto (Elisa, 07/12/2026)
+      if(tipo==='Integralização') isGross=true;
       const cnpj=['IRRF','IOF'].includes(tipo)?'—':extLookupCNPJ(desc,mapping);
       rows.push({dataMov:dateNorm,dataLiq:dateNorm,historico:desc,valor:valorFinal,valorLiq:valor,saldo:saldo??0,tipo,cnpj,isGross,needsGross});
     }
