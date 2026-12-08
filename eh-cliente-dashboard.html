@@ -4967,8 +4967,9 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           dataMov: dateStr,
           dataLiq: dateStr,
           historico: desc,
-          valor: -valBruto,   // negativo: saída de cotas (imposto)
-          valorLiq: -valIR,
+          // POSITIVO, igual ao modo XP Come-Cotas: na planilha do cliente o sinal é invertido (Elisa, 07/12/2026)
+          valor: valBruto,
+          valorLiq: valIR,
           saldo: 0,
           tipo: 'Come-Cotas',
           cnpj: cnpj,
