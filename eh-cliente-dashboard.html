@@ -4960,15 +4960,16 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         const valBruto = Math.abs(extParseAmountEQI(finNums[0]));
         const valIR = Math.abs(extParseAmountEQI(finNums[1]));
         // Descrição: extrai a parte da transação (entre a data e os números)
-        let desc = seg.slice(dateStr.length).replace(/-?[\d\.]+,\d+/g,'').replace(/\s+/g,' ').trim();
+        let desc = seg.slice(dates[di][0].length).replace(/-?[\d\.]+,\d+/g,'').replace(/\s+/g,' ').trim();
         desc = desc.replace(/[-–\s.]+$/,'').trim();
         if (!desc || desc.length < 4) desc = `COME COTAS - ${fundName.slice(0,40)}`;
         comeCotas.push({
           dataMov: dateStr,
           dataLiq: dateStr,
           historico: desc,
-          valor: -valBruto,   // negativo: saída de cotas (imposto)
-          valorLiq: -valIR,
+          // POSITIVO, igual ao modo XP Come-Cotas: na planilha do cliente o sinal é invertido (Elisa, 07/12/2026)
+          valor: valBruto,
+          valorLiq: valIR,
           saldo: 0,
           tipo: 'Come-Cotas',
           cnpj: cnpj,
