@@ -37,7 +37,7 @@
   const CAIXA = [
     [/TRANSFER[ÊE]NCIA|\bPIX\b|\bTED\b|DEP[ÓO]SITO EM C|D[ÉE]BITO EM C\s*\/\s*C|RETIRADA|ENVIO TRANSF|RECEBIMENTO TRANSF|CREDITO XP/i, 'Transferência'],
     [/LIQ BOLSA \(TAXA|TAXA DE (INTERMEDIA|CUST)|FEE FIXO|TAXA SOBRE/i, 'Taxa'],
-    [/LIQ CAMBIO|S\s*\/\s*CAMBIO/i, 'Câmbio'],
+    [/LIQ CAMBIO|S\s*\/\s*CAMBIO|LIQUIDA[ÇC][ÃA]O DE C[ÂA]MBIO|ENCARGOS DE C[ÂA]MBIO/i, 'Câmbio'],
     [/CHAMADA DE MARGEM|OPERA[ÇC][ÕO]ES EM BOLSA|LIQ BOLSA|\bBTC\b/i, 'Bolsa'],
   ];
   // Os quatro tipos de alerta (a ordem é a da lista)
