@@ -4960,7 +4960,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
         const valBruto = Math.abs(extParseAmountEQI(finNums[0]));
         const valIR = Math.abs(extParseAmountEQI(finNums[1]));
         // Descrição: extrai a parte da transação (entre a data e os números)
-        let desc = seg.slice(dateStr.length).replace(/-?[\d\.]+,\d+/g,'').replace(/\s+/g,' ').trim();
+        let desc = seg.slice(dates[di][0].length).replace(/-?[\d\.]+,\d+/g,'').replace(/\s+/g,' ').trim();
         desc = desc.replace(/[-–\s.]+$/,'').trim();
         if (!desc || desc.length < 4) desc = `COME COTAS - ${fundName.slice(0,40)}`;
         comeCotas.push({
