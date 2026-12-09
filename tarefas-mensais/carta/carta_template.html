@@ -84,6 +84,7 @@
   table.tab thead th.hl{color:var(--amber);}
   table.tab tbody td{padding:11px 12px;border-bottom:1px solid var(--rule-soft);text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);}
   table.tab tbody td:first-child{text-align:left;}
+  table.tab tbody td:not(:first-child){white-space:nowrap;}  /* “− 18,68%” e “− 1,25 p.p.” não quebram linha */
   table.tab .name{font-weight:700;color:var(--navy);font-size:13px;}
   table.tab .sub{display:block;font-weight:500;font-size:9.5px;color:var(--gray);letter-spacing:0.03em;margin-top:2px;}
   table.tab .valor{font-family:'Fraunces',serif;font-size:15px;color:var(--navy);font-weight:600;}
