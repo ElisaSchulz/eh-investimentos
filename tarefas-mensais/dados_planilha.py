@@ -644,7 +644,8 @@ def main(mes=MES):
         if not tabela.empty:
             cotas.append(tabela.round(8))
     if quer("cotas_b3"):
-        ativos = ler_csv("ativos_b3.csv")
+        from comum import carregar_ativos_b3
+        ativos = carregar_ativos_b3()
         tickers = list(ativos["ticker"])
         ordem += [(a["ticker"], a["nome"]) for _, a in ativos.iterrows()]
         b3 = cotas_b3(tickers, inicio, fim)
