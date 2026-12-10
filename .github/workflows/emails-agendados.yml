@@ -1,0 +1,34 @@
+name: Emails agendados
+
+# Envia os emails agendados pelo botão "Agendar Envio" da aba Emails do admin.
+# O site grava emails-agendados/agendamento.json no bucket privado; a cada 10 minutos
+# este workflow confere se chegou a hora (tarefas-mensais/emails_agendados.py).
+# O GitHub pode atrasar execuções agendadas em alguns minutos.
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emails-agendados
+  cancel-in-progress: false
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tarefas-mensais
+    env:
+      SUPABASE_URL: https://migyqowqjfhvdcrtryms.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: tarefas-mensais
+      - name: Enviar emails cuja hora chegou
+        run: python3 emails_agendados.py

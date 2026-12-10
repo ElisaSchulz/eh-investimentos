@@ -1587,8 +1587,29 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
               Disparar Emails
             </button>
+            <button class="btn-upload" onclick="agendarAbrir()" style="background:rgba(255,255,255,0.08);color:var(--white);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Agendar Envio
+            </button>
+          </div>
+          <!-- AGENDAR ENVIO: os emails ficam prontos no bucket privado e o GitHub envia na hora marcada -->
+          <div id="agendarPanel" style="display:none;margin-top:1rem;border:1px solid var(--border);background:rgba(238,154,30,0.05);padding:1.1rem 1.2rem;">
+            <div style="font-size:0.8rem;color:var(--white);font-weight:600;margin-bottom:0.4rem;">Agendar o envio destes emails</div>
+            <p style="font-size:0.72rem;color:var(--gray);line-height:1.6;margin:0 0 0.8rem;">
+              Os emails ficam montados como estão agora (clientes, templates, PDFs e carta) e saem sozinhos, mesmo com o site fechado.
+              O envio começa até uns 15 minutos depois do horário escolhido. Para mudar algo depois, é só agendar de novo: o agendamento novo substitui o anterior.
+            </p>
+            <div style="display:flex;gap:0.8rem;align-items:center;flex-wrap:wrap;">
+              <input type="datetime-local" id="agendarQuando" style="background:var(--navy-dark);color:var(--white);border:1px solid var(--border);padding:0.45rem 0.6rem;font-family:inherit;font-size:0.8rem;" />
+              <span id="agendarFuso" style="font-size:0.68rem;color:var(--gray);"></span>
+              <button class="btn-upload" onclick="agendarConfirmar()" id="agendarBtn">Confirmar agendamento</button>
+              <button class="btn-upload" onclick="document.getElementById('agendarPanel').style.display='none'" style="background:none;color:var(--gray);border:1px solid var(--border-dim);">Fechar</button>
+            </div>
           </div>
           <div class="upload-feedback" id="sendFeedback"></div>
+
+          <!-- ENVIO AGENDADO (arquivo emails-agendados/agendamento.json no bucket privado) -->
+          <div id="envioAgendado" style="display:none;margin-top:1.2rem;"></div>
 
           <!-- ÚLTIMO DISPARO (fica salvo no Supabase) -->
           <div id="ultimoDisparo" style="display:none;margin-top:1.2rem;"></div>
@@ -2376,7 +2397,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     if (topbar) topbar.textContent = titles[viewId] || viewId;
     // keep the active tab in the URL so a refresh returns to it
     history.replaceState(null, '', window.location.pathname + window.location.search + (viewId === 'inicio' ? '' : '#' + viewId));
-    if (viewId === 'emails') { loadTemplates().then(() => { buildTemplateAccordion(); fillCartaFields(); renderUltimoDisparo(); }); if (clientRows.length === 0) addClientRow(); loadRascunho(); }
+    if (viewId === 'emails') { loadTemplates().then(() => { buildTemplateAccordion(); fillCartaFields(); renderUltimoDisparo(); }); if (clientRows.length === 0) addClientRow(); loadRascunho(); agendamentoCarregar(); }
     // Tabela de Produtos: um painel só, que vai para a tela aberta (Extratos → Excel ou → Movimentações)
     const mapBox = document.getElementById('extMappingBox');
     if (viewId === 'extratos' && mapBox) {
@@ -3810,6 +3831,129 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
     }
   }
 
+  // ── AGENDAR ENVIO ──
+  // Monta os emails como o Disparar faria e grava tudo em emails-agendados/agendamento.json
+  // no bucket privado tarefas-mensais (só os admins acessam). O workflow "Emails agendados"
+  // do GitHub (tarefas-mensais/emails_agendados.py) olha esse arquivo a cada 10 minutos e,
+  // chegada a hora, envia pelo mesmo Apps Script e atualiza o "Último disparo".
+  // Um agendamento por vez: agendar de novo substitui o anterior.
+  const AGENDA_BUCKET = 'tarefas-mensais';
+  const AGENDA_ARQ = 'emails-agendados/agendamento.json';
+  let agendamentoAtual = null;
+
+  function agendarAbrir() {
+    const panel = document.getElementById('agendarPanel');
+    const input = document.getElementById('agendarQuando');
+    const pad = n => String(n).padStart(2, '0');
+    const local = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (!input.value) {
+      const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0);
+      input.value = local(d);
+    }
+    input.min = local(new Date());
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    document.getElementById('agendarFuso').textContent = tz ? `horário deste computador (${tz})` : 'horário deste computador';
+    panel.style.display = 'block';
+  }
+
+  async function agendarConfirmar() {
+    const clients = getClients();
+    if (!clients.length) { alert('Adicione pelo menos um cliente.'); return; }
+    const errCarta = cartaErro();
+    if (errCarta) { alert(errCarta); return; }
+    const valor = document.getElementById('agendarQuando').value;
+    const quando = valor ? new Date(valor) : null;
+    if (!quando || isNaN(quando)) { alert('Escolha a data e a hora do envio.'); return; }
+    if (quando.getTime() < Date.now() - 60000) { alert('Escolha um horário no futuro.'); return; }
+    const comCarta = !!cartaAtiva();
+    const semPdf = clients.filter(c => !c.link_relatorio).map(c => c.nome);
+    const fmt = quando.toLocaleString('pt-BR', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    let msg = `Agendar ${clients.length} email(s)${comCarta ? ' com a carta mensal' : ''} para ${fmt}?`;
+    if (semPdf.length) msg += `\n\nSem relatório PDF: ${semPdf.join(', ')}`;
+    if (agendamentoAtual && agendamentoAtual.status === 'agendado') msg += '\n\nIsto substitui o agendamento anterior.';
+    if (!confirm(msg)) return;
+
+    const ag = {
+      status: 'agendado',
+      enviar_em: quando.toISOString(),
+      criado_em: new Date().toISOString(),
+      criado_por: currentUser.id,
+      criado_por_email: currentUser.email || '',
+      gas_url: GAS_URL,
+      carta: comCarta,
+      clientes: clients.map(c => {
+        const { subject, body } = applyTpl(c);
+        return {
+          nome: c.nome,
+          email: c.email,
+          assunto: subject,
+          html: buildHtmlEmail(body),
+          destinos: c.email.split(/[;,]/).map(e => e.trim()).filter(Boolean)
+        };
+      })
+    };
+    const btn = document.getElementById('agendarBtn');
+    btn.disabled = true; btn.textContent = 'Salvando...';
+    try {
+      const blob = new Blob([JSON.stringify(ag)], { type: 'application/json' });
+      const { error } = await sb.storage.from(AGENDA_BUCKET).upload(AGENDA_ARQ, blob, { upsert: true, contentType: 'application/json' });
+      if (error) throw error;
+      agendamentoAtual = ag;
+      renderAgendamento();
+      document.getElementById('agendarPanel').style.display = 'none';
+      showFb('sendFeedback', `✓ Envio agendado para ${fmt}: ${clients.length} cliente(s). Pode fechar o site.`, 'success', true);
+    } catch(e) {
+      showFb('sendFeedback', 'Erro ao agendar: ' + (e.message || e), 'error', true);
+    }
+    btn.disabled = false; btn.textContent = 'Confirmar agendamento';
+  }
+
+  async function agendamentoCarregar() {
+    try {
+      const { data, error } = await sb.storage.from(AGENDA_BUCKET).download(AGENDA_ARQ);
+      agendamentoAtual = (!error && data) ? JSON.parse(await data.text()) : null;
+    } catch(e) { agendamentoAtual = null; }
+    renderAgendamento();
+  }
+
+  async function agendamentoCancelar() {
+    if (!confirm('Cancelar o envio agendado? Nenhum email será enviado.')) return;
+    const { error } = await sb.storage.from(AGENDA_BUCKET).remove([AGENDA_ARQ]);
+    if (error) { showFb('sendFeedback', 'Erro ao cancelar: ' + error.message, 'error', true); return; }
+    agendamentoAtual = null;
+    renderAgendamento();
+    showFb('sendFeedback', '✓ Agendamento cancelado.', 'success');
+  }
+
+  function renderAgendamento() {
+    const box = document.getElementById('envioAgendado');
+    if (!box) return;
+    const ag = agendamentoAtual;
+    // Depois de enviado, quem mostra o resultado é o "Último disparo"
+    if (!ag || (ag.status !== 'agendado' && ag.status !== 'enviando')) { box.style.display = 'none'; return; }
+    const fmt = iso => new Date(iso).toLocaleString('pt-BR', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    const cls = ag.clientes || [];
+    const atrasado = ag.status === 'agendado' && new Date(ag.enviar_em).getTime() < Date.now() - 40 * 60000;
+    const status = ag.status === 'enviando'
+      ? `Enviando agora (começou ${fmt(ag.inicio || ag.enviar_em)}). O resultado aparece em Último disparo.`
+      : `Envio agendado para <strong>${fmt(ag.enviar_em)}</strong> — ${cls.length} cliente(s)${ag.carta ? ' com a carta mensal' : ''}.`
+        + (atrasado ? ` <span style="color:var(--err-text);">O horário já passou há mais de 40 minutos e o envio ainda não começou: confira o workflow "Emails agendados" no GitHub (aba Actions).</span>` : '');
+    const linhas = cls.map(c => `<div style="display:flex;gap:0.6rem;padding:0.35rem 0;border-bottom:1px solid var(--border-dim);font-size:0.75rem;">
+        <span style="color:var(--white);">${escHtml(c.nome)}</span>
+        <span style="color:var(--gray);">${escHtml(c.email)}</span>
+        <span style="color:var(--gray);">${escHtml(c.assunto)}</span>
+      </div>`).join('');
+    box.style.display = 'block';
+    box.innerHTML = `<div style="border:1px solid var(--border);border-left:3px solid #6f9bd8;padding:0.9rem 1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+          <div style="font-size:0.62rem;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--gold-text);">Envio agendado</div>
+          ${ag.status === 'agendado' ? `<button onclick="agendamentoCancelar()" style="background:none;border:1px solid rgba(224,85,85,0.4);color:var(--err-text);cursor:pointer;font-size:0.68rem;padding:0.25rem 0.7rem;">Cancelar agendamento</button>` : ''}
+        </div>
+        <div style="font-size:0.8rem;color:var(--white);line-height:1.6;margin-top:0.4rem;">${status}</div>
+        ${cls.length ? `<details style="margin-top:0.6rem;"><summary style="cursor:pointer;font-size:0.72rem;color:var(--gray);">Ver clientes (${cls.length})</summary><div style="margin-top:0.4rem;">${linhas}</div></details>` : ''}
+      </div>`;
+  }
+
   // ── ÚLTIMO DISPARO ──
   // Resumo do último disparo, salvo em email_templates (id "ultimo_disparo", corpo = JSON)
   // e mostrado abaixo do botão Disparar Emails, também depois de recarregar a página.
@@ -3851,7 +3995,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
       </div>`).join('');
     box.style.display = 'block';
     box.innerHTML = `<div style="border:1px solid var(--border);border-left:3px solid ${cor};padding:0.9rem 1rem;">
-        <div style="font-size:0.62rem;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--gold-text);margin-bottom:0.4rem;">Último disparo</div>
+        <div style="font-size:0.62rem;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--gold-text);margin-bottom:0.4rem;">Último disparo${d.agendado ? ' (agendado)' : ''}</div>
         <div style="font-size:0.8rem;color:var(--white);line-height:1.6;">${status}</div>
         ${dest.length ? `<details style="margin-top:0.6rem;"><summary style="cursor:pointer;font-size:0.72rem;color:var(--gray);">Ver clientes (${dest.length})</summary><div style="margin-top:0.4rem;">${linhas}</div></details>` : ''}
       </div>`;
