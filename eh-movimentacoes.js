@@ -98,7 +98,11 @@
   }
   function renderLista(banco) {
     const lista = S.arquivos[banco] || [];
-    $('movLista' + idBanco(banco)).innerHTML = lista.map((f, i) => `
+    const limpar = lista.length > 1 ? `
+      <div style="display:flex;justify-content:flex-end;padding:0 0.2rem;">
+        <button type="button" onclick="movLimpar('${banco}')" style="background:none;border:none;color:var(--gray-light);cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;">Limpar lista</button>
+      </div>` : '';
+    $('movLista' + idBanco(banco)).innerHTML = limpar + lista.map((f, i) => `
       <div class="file-item-ext">
         <span class="file-item-ext-name">${esc(f.name)}</span>
         <span class="file-item-ext-status file-status-wait" id="movArq${idBanco(banco)}_${i}">aguardando</span>
@@ -529,7 +533,10 @@
       </div>`).join('');
     Object.keys(BANCOS).forEach(b => {
       const zona = $('movZona' + idBanco(b)), input = zona.querySelector('input');
-      const somar = files => definirArquivos(b, [...(S.arquivos[b] || []), ...files.filter(f => !(S.arquivos[b] || []).some(g => g.name === f.name))]);
+      // Soma aos PDFs já escolhidos (outra pasta, outro arraste). Repetido = mesmo nome, tamanho e data:
+      // dois "Extrato.pdf" diferentes de pastas diferentes entram os dois
+      const chave = f => f.name + '|' + f.size + '|' + f.lastModified;
+      const somar = files => { const ja = new Set((S.arquivos[b] || []).map(chave)); definirArquivos(b, [...(S.arquivos[b] || []), ...files.filter(f => !ja.has(chave(f)))]); };
       zona.addEventListener('dragover', e => { e.preventDefault(); zona.classList.add('drag-over'); });
       zona.addEventListener('dragleave', () => zona.classList.remove('drag-over'));
       zona.addEventListener('drop', e => {
@@ -556,6 +563,7 @@
   window.movInit = () => { iniciar(); S.tabelas = {}; tabelaProdutos(extCurrentBroker === 'EQI' ? 'EQI' : 'XP'); };
   window.movTabelaProdutos = tabelaProdutos;
   window.movTirar = tirar;
+  window.movLimpar = banco => definirArquivos(banco, []);
   window.movProcessar = processar;
   window.movBaixar = baixar;
   window.movCorrigir = corrigir;
