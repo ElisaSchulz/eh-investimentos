@@ -1653,7 +1653,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           <input type="file" id="extFileInput" accept=".pdf" multiple />
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--gold-text);margin:0 auto 0.6rem;display:block;"><path d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"/></svg>
           <div style="font-size:0.85rem;color:var(--gray-light);margin-bottom:0.3rem;">Arraste os PDFs aqui</div>
-          <div style="font-size:0.68rem;color:var(--gray);">ou clique para selecionar · vários arquivos aceitos</div>
+          <div style="font-size:0.68rem;color:var(--gray);">ou clique para selecionar · vários arquivos aceitos, pode somar PDFs de outras pastas</div>
         </div>
         <div class="file-list-ext" id="extFileList"></div>
         <div class="ext-progress-wrap" id="extProgressWrap">
@@ -1788,7 +1788,7 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
           <input type="file" id="ctFileInput" accept=".pdf" multiple />
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--gold-text);margin:0 auto 0.6rem;display:block;"><path d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"/></svg>
           <div style="font-size:0.85rem;color:var(--gray-light);margin-bottom:0.3rem;">Arraste os PDFs aqui</div>
-          <div style="font-size:0.68rem;color:var(--gray);">ou clique para selecionar · vários arquivos aceitos</div>
+          <div style="font-size:0.68rem;color:var(--gray);">ou clique para selecionar · vários arquivos aceitos, pode somar PDFs de outras pastas</div>
         </div>
         <div class="file-list-ext" id="ctFileList"></div>
       </div>
@@ -4714,31 +4714,50 @@ Valor do serviço: &lt;strong&gt;{{valor}}&lt;/strong&gt;.
   extUploadZone.addEventListener('drop', e => {
     e.preventDefault(); extUploadZone.classList.remove('drag-over');
     const pdfs = [...e.dataTransfer.files].filter(f => f.type === 'application/pdf');
-    if (pdfs.length) extSetFiles(pdfs);
+    if (pdfs.length) extAddFiles(pdfs);
   });
-  extFileInput.addEventListener('change', () => { if (extFileInput.files.length) extSetFiles([...extFileInput.files]); });
+  // A seleção acumula: escolher PDFs em outra pasta soma aos que já estão na lista
+  extFileInput.addEventListener('change', () => { if (extFileInput.files.length) extAddFiles([...extFileInput.files]); extFileInput.value = ''; });
+
+  const extFileKey = f => f.name + '|' + f.size + '|' + f.lastModified;
+  function extAddFiles(files) {
+    const ja = new Set(extSelectedFiles.map(extFileKey));
+    extSetFiles([...extSelectedFiles, ...files.filter(f => !ja.has(extFileKey(f)))]);
+  }
+  function extRemoveFile(i) {
+    const lista = [...extSelectedFiles]; lista.splice(i, 1);
+    extSetFiles(lista);
+  }
+  function extClearFiles() { extSetFiles([]); }
 
   function extSetFiles(files) {
     extSelectedFiles = files;
     const list = document.getElementById('extFileList');
     list.innerHTML = '';
-    files.forEach(f => {
+    if (files.length > 1) {
+      const top = document.createElement('div');
+      top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.68rem;color:var(--gray);padding:0 0.2rem;';
+      top.innerHTML = `<span>${files.length} PDFs na lista</span><button type="button" onclick="extClearFiles()" style="background:none;border:none;color:var(--gray-light);cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;">Limpar lista</button>`;
+      list.appendChild(top);
+    }
+    files.forEach((f, i) => {
       const div = document.createElement('div');
       div.className = 'file-item-ext';
-      div.id = 'efi_' + f.name.replace(/\W/g, '_');
       div.innerHTML = `
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--gold-text);flex-shrink:0;"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        <span class="file-item-ext-name">${f.name}</span>
-        <span class="file-item-ext-status file-status-wait" id="efs_${f.name.replace(/\W/g,'_')}">aguardando</span>`;
+        <span class="file-item-ext-name"></span>
+        <span class="file-item-ext-status file-status-wait" id="efs_${i}">aguardando</span>
+        <button type="button" title="Tirar da lista" onclick="extRemoveFile(${i})" style="background:none;border:none;color:#e05555;cursor:pointer;font-size:0.9rem;padding:0 0.2rem;">✕</button>`;
+      div.querySelector('.file-item-ext-name').textContent = f.name;
       list.appendChild(div);
     });
-    document.getElementById('extBtnProcess').disabled = false;
     const n = files.length;
-    document.getElementById('extBtnLabel').textContent = n === 1 ? 'Processar e gerar Excel' : `Processar ${n} extratos e gerar Excel`;
+    document.getElementById('extBtnProcess').disabled = !n;
+    document.getElementById('extBtnLabel').textContent = n > 1 ? `Processar ${n} extratos e gerar Excel` : 'Processar e gerar Excel';
   }
 
   function extSetFileStatus(file, status, cls) {
-    const el = document.getElementById('efs_' + file.name.replace(/\W/g, '_'));
+    const el = document.getElementById('efs_' + extSelectedFiles.indexOf(file));
     if (el) { el.textContent = status; el.className = 'file-item-ext-status ' + (cls || ''); }
   }
 
