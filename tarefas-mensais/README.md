@@ -18,6 +18,7 @@ na aba **Tarefas Mensais** do admin do site.
 | `analise_fundos.py` | `analise_fundos.json`: rentabilidade mensal (36 meses), PL, cotistas e captação dos fundos de renda fixa e FIDCs abertos (público geral e qualificado) pelos dados abertos da CVM, mais o CDI mensal do Banco Central. Usado pela aba Análise de Fundos do admin, que calcula YTD, 12/24/36 meses, % do CDI e Sharpe. Os CNPJs das listas de plataforma (XP, BTG) enviadas pela aba, em `config/plataformas.json` no bucket privado, sempre entram | a triagem manual no site da CVM |
 | `fundos_diario.py` | `diario/fundos_diario.json` (fora das pastas de mês): todo dia útil, pelo workflow `fundos-diario.yml`, a rentabilidade do mês até o último dia informado e as aplicações e resgates dos últimos 5 dias de cada fundo da última análise, pelo informe diário da CVM, mais o CDI do mês. A aba Análise de Fundos mostra a coluna "Mês atual" e o filtro de quem está recebendo aplicações | — |
 | `rodar_todas.py` | roda tudo e grava `status.json` | — |
+| `emails_agendados.py` | Nada: a cada 10 minutos (workflow `emails-agendados.yml`) confere `emails-agendados/agendamento.json`, gravado pelo botão **Agendar Envio** da aba Emails, e quando chega a hora envia os emails pelo mesmo Apps Script do **Disparar Emails**, atualizando o "Último disparo" | ficar com o site aberto durante o envio |
 
 ## O que muda todo mês
 
