@@ -87,10 +87,26 @@ Public Sub ConverterParaModelo2027()
               "Vou salvar uma copia nova:" & vbLf & novo & vbLf & "e converter essa copia. O arquivo atual nao muda." & vbLf & vbLf & "Continuar?", _
               vbQuestion + vbOKCancel, "Modelo 2027") <> vbOK Then Exit Sub
 
+    Dim resumo As String
+    On Error GoTo Falha
+    If Not ConverterCliente(wb, tpl, cliente, CDate(dataBase), novo, resumo) Then GoTo Falha
+    MsgBox resumo, vbInformation, "Modelo 2027"
+    Exit Sub
+
+Falha:
+    MsgBox "Erro " & Err.Number & ": " & Err.Description & vbLf & "Feche " & wb.Name & " SEM SALVAR e me mande este print.", vbCritical
+End Sub
+
+' Converte sem perguntar nada (usada tambem pela MigrarLote). Salva a copia nova em
+' "novo" e devolve o resumo em "resumo". Em erro, restaura o Excel e repassa o erro.
+Public Function ConverterCliente(wb As Workbook, tpl As Workbook, cliente As String, dataBase As Date, _
+                                 novo As String, resumo As String) As Boolean
+    Dim cota As Worksheet, nomes As Variant, i As Long, msg As String
+    Set cota = wb.Worksheets("COTA")
     ' guarda historico da Performance antiga e o saldo da COTA antes de mexer
     Dim hist As Variant, nHist As Long, a6 As Variant, totAntes As Double, colDB As Long
     LerHistorico wb, hist, nHist, a6
-    colDB = ColunaDaData(cota, CDate(dataBase))
+    colDB = ColunaDaData(cota, dataBase)
     If colDB > 0 Then totAntes = Val(CStr(cota.Cells(41, colDB).Value))
 
     Application.ScreenUpdating = False
@@ -99,6 +115,9 @@ Public Sub ConverterParaModelo2027()
     On Error GoTo Falha
 
     wb.SaveAs Filename:=novo, FileFormat:=xlOpenXMLWorkbook
+    On Error Resume Next
+    wb.AutoSaveOn = False
+    On Error GoTo Falha
     Set cota = wb.Worksheets("COTA")
 
     ' 1. COTA: historico (antes de 01/10/2026) que le a base atual vira valor; depois cria POS etc.
@@ -128,7 +147,7 @@ Public Sub ConverterParaModelo2027()
     Dim br As Worksheet, bancos As Collection
     Set br = wb.Worksheets(sBaseRel())
     br.Range("B5").Value = cliente
-    br.Range("B6").Value = CDate(dataBase)
+    br.Range("B6").Value = dataBase
     br.Range("B18").Value = LinhaPrimeiroBanco(cota)
     Set bancos = BancosDaCota(cota, CLng(br.Range("B18").Value))
     br.Range("D6:E11").ClearContents
@@ -171,15 +190,18 @@ Public Sub ConverterParaModelo2027()
     If restoLinks <> "" Then msg = msg & vbLf & "ATENCAO, vinculos restantes:" & vbLf & restoLinks
     Application.DisplayAlerts = True
     Application.ScreenUpdating = True
-    MsgBox msg, vbInformation, "Modelo 2027"
-    Exit Sub
+    resumo = msg
+    ConverterCliente = True
+    Exit Function
 
 Falha:
+    Dim eN As Long, eD As String
+    eN = Err.Number: eD = Err.Description
     Application.Calculation = xlCalculationAutomatic
     Application.DisplayAlerts = True
     Application.ScreenUpdating = True
-    MsgBox "Erro " & Err.Number & ": " & Err.Description & vbLf & "Feche " & wb.Name & " SEM SALVAR e me mande este print.", vbCritical
-End Sub
+    Err.Raise eN, "ConverterCliente", eD
+End Function
 
 ' ---------- COTA ----------
 Private Sub AjustarCota(ws As Worksheet, nAlt As Long, nPos As Long)
