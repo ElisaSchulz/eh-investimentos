@@ -125,3 +125,37 @@ Investback, IR e IOF nunca entram nos avisos. O Excel do site marca **Sim** na c
   pego quando a base tiver o histórico de Movimentações.
 
 Na importação, o alerta vai para a coluna Obs como `Conferir: ...`.
+
+---
+
+# Migrar clientes em lote (MigrarLote)
+
+`MigrarLote.bas` passa várias planilhas de clientes para o modelo 2027, ligadas na nova base,
+de uma vez. Decisão de 15/12/2026: o histórico é cortado no fechamento de **30/11/2026**.
+
+## Instalar
+
+No **Gerador Relatório EH.xlsm** (Alt+F11), remova as versões antigas de `ConverterModelo2027` e
+`NovaBaseClientes` e importe as três: `ConverterModelo2027.bas`, `NovaBaseClientes.bas` e
+`MigrarLote.bas`. As duas primeiras mudaram para a MigrarLote poder chamá-las sem perguntas
+(as macros de um cliente por vez continuam iguais por fora). A `NovaBaseClientes` agora corta em 01/12/2026.
+
+## Usar
+
+1. Abra, com **Não atualizar**: `Modelo2027.xlsx`, a `EH Base Unica.xlsx` atual (pasta Clientes) e a
+   Proposta (nova base, com a aba Series). As planilhas dos clientes ficam **fechadas**.
+2. **Alt+F8 > MigrarLote**. Escolha as planilhas do lote (pode marcar várias), confirme o corte
+   (30/11/2026) e responda se quer apagar as colunas diárias antigas (recomendado: Sim).
+3. Para cada planilha a macro:
+   - lê o saldo TOTAL da COTA em 30/11;
+   - modelo antigo: salva `<cliente>_2027.xlsx` ao lado e converte (o original não muda);
+     já no modelo 2027: salva antes uma cópia `<nome> - antes do lote <data>`;
+   - transforma em valor tudo até 30/11 (COTA, COTA USD e as linhas da Performance);
+   - se pedido, apaga as colunas diárias antigas e deixa só 30/11 e os 12 fins de mês anteriores
+     (a Base Relatório usa fim do ano anterior, 6 e 12 meses);
+   - liga as fórmulas de 01/12 em diante na Proposta;
+   - confere o saldo de 30/11 (tolerância R$ 1) e procura `#REF!`; salva e fecha.
+4. No fim abre e salva um **Log migracao lote ...xlsx** na pasta da primeira planilha, uma linha
+   por cliente: OK (verde), VERIFICAR ou PULADO (amarelo), ERRO ou NÃO MIGRADA (vermelho).
+
+Planilhas com COTA USD no modelo antigo (offshore) são puladas: a conversão automática ainda não cobre.

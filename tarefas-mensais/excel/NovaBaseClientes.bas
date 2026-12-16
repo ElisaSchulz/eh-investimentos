@@ -38,7 +38,8 @@ Private Function sMes() As String: sMes = "M" & ChrW(234) & "s": End Function
 Private Function sIndice() As String: sIndice = ChrW(205) & "ndice": End Function
 Private Function sAmort() As String: sAmort = "Amortiza" & ChrW(231) & ChrW(227) & "o": End Function
 Private Function NomeAbaMov() As String: NomeAbaMov = "Movimenta" & ChrW(231) & ChrW(245) & "es": End Function
-Private Function DataCorte() As Date: DataCorte = DateSerial(2026, 10, 1): End Function
+' Corte do historico (decisao de 15/12/2026): ate 30/11/2026 tudo vira valor; formulas so de 01/12/2026 em diante.
+Private Function DataCorte() As Date: DataCorte = DateSerial(2026, 12, 1): End Function
 
 '==============================================================================
 Public Sub PrepararSeriesProposta()
@@ -113,27 +114,50 @@ End Function
 
 '==============================================================================
 Public Sub MigrarClienteNovaBase()
-    Dim cli As Workbook, wb As Workbook, links As Variant, i As Long, linkVelho As String, nCand As Long
-    Dim calcAntes As XlCalculation, ws As Worksheet, rel As String, resto As String
-    Dim nCong As Long, nTroca As Long, nResto As Long
+    Dim cli As Workbook, linkVelho As String, erro As String
+    Dim nCong As Long, nTroca As Long, nResto As Long, resto As String
 
     Set cli = ActiveWorkbook
+    If Not PrepararMigracao(cli, linkVelho, erro) Then MsgBox erro, vbExclamation, "Migrar cliente": Exit Sub
+    If MsgBox("Planilha: " & cli.Name & vbCrLf & vbCrLf & _
+              "- Antes de " & Format(DataCorte(), "dd/mm/yyyy") & ": formulas que leem " & mVelho & " viram valor." & vbCrLf & _
+              "- Depois: passam a ler " & mProp.Name & "." & vbCrLf & vbCrLf & "Continuar?", _
+              vbOKCancel + vbQuestion, "Migrar cliente") = vbCancel Then Exit Sub
+
+    On Error GoTo Falha
+    If Not ExecutarMigracao(cli, linkVelho, nCong, nTroca, nResto, resto) Then
+        MsgBox "Congelei " & nCong & " e troquei " & nTroca & " formulas, mas " & nResto & _
+               " ainda leem a base atual de um jeito que eu nao sei converter:" & vbCrLf & resto & vbCrLf & _
+               "NAO troquei o vinculo. Feche SEM SALVAR e me mande este aviso.", vbExclamation, "Migrar cliente"
+        Exit Sub
+    End If
+    MsgBox "Formulas congeladas (antes de " & Format(DataCorte(), "dd/mm/yyyy") & "): " & Format(nCong, "#,##0") & vbCrLf & _
+           "Formulas trocadas para a Proposta: " & Format(nTroca, "#,##0") & vbCrLf & _
+           "Vinculo restante agora aponta para: " & mProp.Name & vbCrLf & vbCrLf & _
+           "A planilha nao foi salva: confira a COTA e salve.", vbInformation, "Migrar cliente"
+    Exit Sub
+Falha:
+    MsgBox "Erro: " & Err.Description & vbCrLf & "Feche a planilha SEM SALVAR.", vbCritical, "Migrar cliente"
+End Sub
+
+' Acha a Proposta, a base atual e o vinculo da planilha com a base atual.
+' Devolve Falso com o motivo em "erro". Usada tambem pela MigrarLote.
+Public Function PrepararMigracao(cli As Workbook, linkVelho As String, erro As String) As Boolean
+    Dim wb As Workbook, links As Variant, i As Long, nCand As Long
     Set mProp = Nothing: Set mVelha = Nothing
+    linkVelho = "": erro = ""
     For Each wb In Workbooks
         If TemTabela(wb, "tbl_Movimentacoes") And TemTabela(wb, "tbl_Cotacoes") Then Set mProp = wb
         If TemAba(wb, "Mapa") And TemAba(wb, "Fluxos") And Not TemTabela(wb, "tbl_Cotacoes") Then Set mVelha = wb
     Next wb
     If mProp Is Nothing Or mVelha Is Nothing Or cli Is mProp Or cli Is mVelha Then
-        MsgBox "Deixe abertas a base atual (EH Base Unica) e a Proposta, e a planilha do cliente na frente.", _
-               vbExclamation, "Migrar cliente"
-        Exit Sub
+        erro = "Deixe abertas a base atual (EH Base Unica) e a Proposta, e a planilha do cliente na frente.": Exit Function
     End If
     If Not TemAba(mProp, ABA_SERIES) Then
-        MsgBox "A Proposta ainda nao tem a aba Series: rode PrepararSeriesProposta com ela na frente.", vbExclamation
-        Exit Sub
+        erro = "A Proposta ainda nao tem a aba Series: rode PrepararSeriesProposta com ela na frente.": Exit Function
     End If
     links = cli.LinkSources(xlExcelLinks)
-    If IsEmpty(links) Then MsgBox "Esta planilha nao tem vinculos.", vbExclamation: Exit Sub
+    If IsEmpty(links) Then erro = "Esta planilha nao tem vinculos.": Exit Function
     For i = LBound(links) To UBound(links)
         If InStr(1, links(i), mVelha.Name, vbTextCompare) > 0 Then linkVelho = links(i)
     Next i
@@ -145,15 +169,18 @@ Public Sub MigrarClienteNovaBase()
         Next i
         If nCand > 1 Then linkVelho = ""
     End If
-    If linkVelho = "" Then MsgBox "Nao achei o vinculo com a base atual.", vbExclamation: Exit Sub
+    If linkVelho = "" Then erro = "Nao achei o vinculo com a base atual.": Exit Function
     ' o vinculo pode ser caminho (C:\...\arquivo.xlsx) ou endereco do OneDrive (https://.../arquivo.xlsx)
     i = InStrRev(linkVelho, "\"): If InStrRev(linkVelho, "/") > i Then i = InStrRev(linkVelho, "/")
     mVelho = Mid(linkVelho, i + 1)
-    If MsgBox("Planilha: " & cli.Name & vbCrLf & vbCrLf & _
-              "- Antes de " & Format(DataCorte(), "dd/mm/yyyy") & ": formulas que leem " & mVelho & " viram valor." & vbCrLf & _
-              "- Depois: passam a ler " & mProp.Name & "." & vbCrLf & vbCrLf & "Continuar?", _
-              vbOKCancel + vbQuestion, "Migrar cliente") = vbCancel Then Exit Sub
+    PrepararMigracao = True
+End Function
 
+' Congela/reescreve as formulas e troca o vinculo. Nao pergunta nada e nao salva.
+' Devolve Falso (sem trocar o vinculo) se sobrar formula que le a base atual.
+Public Function ExecutarMigracao(cli As Workbook, linkVelho As String, nCong As Long, nTroca As Long, _
+                                 nResto As Long, resto As String) As Boolean
+    Dim calcAntes As XlCalculation, ws As Worksheet
     calcAntes = Application.Calculation
     Application.ScreenUpdating = False
     Application.Calculation = xlCalculationManual
@@ -161,9 +188,10 @@ Public Sub MigrarClienteNovaBase()
     CriarNomes cli
     LerCodigosZ
     mFalhas = 0
+    nCong = 0: nTroca = 0: nResto = 0: resto = ""
 
     For Each ws In cli.Worksheets
-        Application.StatusBar = "Migrando " & ws.Name & "..."
+        Application.StatusBar = "Migrando " & cli.Name & " / " & ws.Name & "..."
         MigrarAba ws, nCong, nTroca, nResto, resto
     Next ws
     Application.StatusBar = False
@@ -171,27 +199,23 @@ Public Sub MigrarClienteNovaBase()
     If nResto > 0 Then
         Application.Calculation = calcAntes
         Application.ScreenUpdating = True
-        MsgBox "Congelei " & nCong & " e troquei " & nTroca & " formulas, mas " & nResto & _
-               " ainda leem a base atual de um jeito que eu nao sei converter:" & vbCrLf & resto & vbCrLf & _
-               "NAO troquei o vinculo. Feche SEM SALVAR e me mande este aviso.", vbExclamation, "Migrar cliente"
-        Exit Sub
+        Exit Function
     End If
     cli.ChangeLink Name:=linkVelho, NewName:=mProp.FullName, Type:=xlExcelLinks
     Application.Calculation = calcAntes
     Application.Calculate
     nCong = nCong + CongelarHistorico(cli)
     Application.ScreenUpdating = True
-    MsgBox "Formulas congeladas (antes de " & Format(DataCorte(), "dd/mm/yyyy") & "): " & Format(nCong, "#,##0") & vbCrLf & _
-           "Formulas trocadas para a Proposta: " & Format(nTroca, "#,##0") & vbCrLf & _
-           "Vinculo restante agora aponta para: " & mProp.Name & vbCrLf & vbCrLf & _
-           "A planilha nao foi salva: confira a COTA e salve.", vbInformation, "Migrar cliente"
-    Exit Sub
+    ExecutarMigracao = True
+    Exit Function
 Falha:
+    Dim eN As Long, eD As String
+    eN = Err.Number: eD = Err.Description
     Application.StatusBar = False
     Application.Calculation = calcAntes
     Application.ScreenUpdating = True
-    MsgBox "Erro: " & Err.Description & vbCrLf & "Feche a planilha SEM SALVAR.", vbCritical, "Migrar cliente"
-End Sub
+    Err.Raise eN, "ExecutarMigracao", eD
+End Function
 
 ' Nomes da planilha do cliente que apontam para as tabelas da Proposta
 Private Sub CriarNomes(cli As Workbook)
