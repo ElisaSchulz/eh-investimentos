@@ -147,6 +147,8 @@ Public Function ConverterCliente(wb As Workbook, tpl As Workbook, cliente As Str
     Dim br As Worksheet, bancos As Collection
     Set br = wb.Worksheets(sBaseRel())
     br.Range("B5").Value = cliente
+    ' aviso que sobrou da planilha do Luiz no modelo (Base Relatorio!G17 "PENDENTE - EH Base Unica ...")
+    If Left(CStr(br.Range("G17").Value), 1) = ChrW(9888) Then br.Range("G17").ClearContents
     br.Range("B6").Value = dataBase
     br.Range("B18").Value = LinhaPrimeiroBanco(cota)
     Set bancos = BancosDaCota(cota, CLng(br.Range("B18").Value))
@@ -260,7 +262,6 @@ Private Sub AjustarCota(ws As Worksheet, nAlt As Long, nPos As Long)
         End If
     Next r
 
-    ws.Range("B2").Value = ChrW(9888) & " Classes digitadas em amarelo (col. E) " & ChrW(8211) & " ver aviso na " & sBaseRel() & "!G17"
 End Sub
 
 Private Function LinhaPrimeiroBanco(ws As Worksheet) As Long
