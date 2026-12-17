@@ -23,6 +23,9 @@ Attribute VB_Name = "MigrarLote"
 '      (a Base Relatorio usa fim do ano anterior, 6 e 12 meses).
 '   4. Formulas de depois do corte passam a ler a Proposta
 '      (MigrarClienteNovaBase sem perguntas).
+'   4b. Ordena os fundos de cada secao de fundos da COTA pela ordem das classes
+'      (COTA!B3:B12: RF, POS, INF, PRE, MM, RV, FII, ME...). OrdenarAtivosCOTA
+'      faz o mesmo na planilha ativa, para quem ja foi migrado.
 '   5. Confere o saldo do corte (tolerancia R$ 1) e procura #REF!; salva e fecha.
 ' No fim salva um log "Log migracao lote ...xlsx" na pasta da primeira planilha.
 '
@@ -136,7 +139,7 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
     Dim wb As Workbook, nome As String, base As String, ext As String, cliente As String, novo As String
     Dim saldoAntes As Variant, saldoDepois As Variant, etapa As String, obs As String, sep As String, pasta As String
     Dim nCong As Long, nTroca As Long, nResto As Long, resto As String, linkVelho As String, erro As String
-    Dim nCol As Long, nRef As Long, t0 As Single, resumo As String, i As Long, nomeBase As String
+    Dim nCol As Long, nOrd As Long, nRef As Long, t0 As Single, resumo As String, i As Long, nomeBase As String
 
     t0 = Timer
     nome = NomeArq(arq)
@@ -203,6 +206,10 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
     CortarHistorico wb, corte, apagar, nCol
     lg.Cells(r, lgColApagadas).Value = nCol
 
+    etapa = "ordenar os ativos por classe"
+    nOrd = OrdenarCOTA(wb.Worksheets("COTA"))
+    If nOrd > 0 Then obs = obs & " " & nOrd & " ativo(s) mudaram de lugar (ordem por classe)."
+
     etapa = "ligar na nova base"
     If PrepararMigracao(wb, linkVelho, erro) Then
         If Not ExecutarMigracao(wb, linkVelho, nCong, nTroca, nResto, resto) Then
@@ -254,6 +261,118 @@ Falha:
     Application.DisplayAlerts = True
     Marcar lg, r, "ERRO", erro & IIf(etapa = "converter para o modelo 2027", "", " Se a conversao ja tinha sido salva, o _2027 ficou so convertido."), t0
 End Sub
+
+' ---------- ordem dos ativos na COTA ----------
+' Roda na planilha de cliente ATIVA (modelo 2027). Nao salva.
+Public Sub OrdenarAtivosCOTA()
+    Dim wb As Workbook, n As Long, calcAntes As XlCalculation
+    Set wb = ActiveWorkbook
+    If Not TemAba(wb, "COTA") Then MsgBox "Deixe a planilha do cliente ativa (ela precisa ter a aba COTA).", vbExclamation: Exit Sub
+    calcAntes = Application.Calculation
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    On Error GoTo Falha
+    n = OrdenarCOTA(wb.Worksheets("COTA"))
+    Application.Calculation = calcAntes
+    Application.Calculate
+    Application.ScreenUpdating = True
+    MsgBox n & " ativo(s) mudaram de lugar." & vbLf & "Confira o TOTAL da COTA e salve.", vbInformation, "Ordenar ativos"
+    Exit Sub
+Falha:
+    Application.CutCopyMode = False
+    Application.Calculation = calcAntes
+    Application.ScreenUpdating = True
+    MsgBox "Erro ao ordenar: " & Err.Description & vbLf & "Feche sem salvar.", vbCritical, "Ordenar ativos"
+End Sub
+
+' Dentro de cada secao de fundos (FUNDOS, FUNDOS INCENTIVADOS...), ordena os blocos de ativo (9 linhas, comecando
+' na linha com "Classe" na coluna D) pela ordem das classes em B3:B12. Mantem a ordem atual
+' entre ativos da mesma classe. Recorta e insere linhas inteiras, entao o Excel ajusta as
+' referencias. Devolve quantos blocos mudaram de lugar.
+Public Function OrdenarCOTA(ws As Worksheet) As Long
+    Const TAM As Long = 9, LIN0 As Long = 51
+    Dim ordem As Object, i As Long, j As Long, k As String, ult As Long, r As Long
+    Dim ini() As Long, nb As Long, movidos As Long
+    Set ordem = CreateObject("Scripting.Dictionary")
+    For i = 3 To 12
+        k = UCase(Trim(CStr(ws.Cells(i, 2).Value)))
+        If k <> "" And Not ordem.Exists(k) Then ordem(k) = i
+    Next i
+    ult = Application.WorksheetFunction.Max(ws.Cells(ws.Rows.Count, 4).End(xlUp).Row, ws.Cells(ws.Rows.Count, 5).End(xlUp).Row)
+    ReDim ini(1 To 1)
+    For r = LIN0 To ult
+        If Trim(CStr(ws.Cells(r, 4).Value)) = "Classe" Then
+            If BlocoOk(ws, r, TAM) Then
+                nb = nb + 1: ReDim Preserve ini(1 To nb): ini(nb) = r
+            End If
+        End If
+    Next r
+    ' trechos de blocos colados (uma secao); cabecalho de secao interrompe
+    i = 1
+    Do While i <= nb
+        j = i
+        Do While j < nb
+            If ini(j + 1) <> ini(j) + TAM Then Exit Do
+            j = j + 1
+        Loop
+        ' so secoes de fundos (FUNDOS, FUNDOS PREVIDENCIA, FUNDOS INCENTIVADOS...); papeis ficam como estao
+        If j > i And InStr(1, CStr(ws.Cells(ini(i) - 1, 5).Value), "FUNDO", vbTextCompare) > 0 Then
+            movidos = movidos + OrdenarTrecho(ws, ini(i), j - i + 1, TAM, ordem)
+        End If
+        i = j + 1
+    Loop
+    If movidos > 0 Then
+        ' coluna A: contador =A(linha de cima)+1
+        For r = LIN0 + 1 To ult + TAM
+            If ws.Cells(r, 1).HasFormula Then
+                If ws.Cells(r, 1).Formula Like "=A#*+1" Then ws.Cells(r, 1).Formula = "=A" & (r - 1) & "+1"
+            End If
+        Next r
+    End If
+    OrdenarCOTA = movidos
+End Function
+
+Private Function BlocoOk(ws As Worksheet, r As Long, TAM As Long) As Boolean
+    Dim d As String
+    If Trim(CStr(ws.Cells(r + 1, 4).Value)) <> "Nome" Then Exit Function
+    If Trim(CStr(ws.Cells(r + 3, 4).Value)) <> "Tx" Then Exit Function
+    If Trim(CStr(ws.Cells(r + 7, 4).Value)) <> "" Or Trim(CStr(ws.Cells(r + 8, 4).Value)) <> "" Then Exit Function
+    d = Trim(CStr(ws.Cells(r + TAM, 4).Value))
+    BlocoOk = (d = "" Or d = "Classe")
+End Function
+
+Private Function OrdenarTrecho(ws As Worksheet, r0 As Long, nb As Long, TAM As Long, ordem As Object) As Long
+    Dim rk() As Long, alvo() As Long, cur() As Long, b As Long, p As Long, q As Long, t As Long, k As String, n As Long
+    ReDim rk(0 To nb - 1): ReDim alvo(0 To nb - 1): ReDim cur(0 To nb - 1)
+    For b = 0 To nb - 1
+        k = UCase(Trim(CStr(ws.Cells(r0 + b * TAM, 5).Value)))
+        If ordem.Exists(k) Then rk(b) = ordem(k) Else rk(b) = 99
+        alvo(b) = b: cur(b) = b
+    Next b
+    ' insercao estavel por classe
+    For p = 1 To nb - 1
+        t = alvo(p): q = p - 1
+        Do While q >= 0
+            If rk(alvo(q)) <= rk(t) Then Exit Do
+            alvo(q + 1) = alvo(q): q = q - 1
+        Loop
+        alvo(q + 1) = t
+    Next p
+    For p = 0 To nb - 1
+        q = p
+        Do While cur(q) <> alvo(p): q = q + 1: Loop
+        If q <> p Then
+            ws.Rows(r0 + q * TAM).Resize(TAM).Cut
+            ws.Rows(r0 + p * TAM).Insert Shift:=xlDown
+            Application.CutCopyMode = False
+            t = cur(q)
+            For b = q To p + 1 Step -1: cur(b) = cur(b - 1): Next b
+            cur(p) = t
+            n = n + 1
+        End If
+    Next p
+    OrdenarTrecho = n
+End Function
 
 ' ---------- corte do historico ----------
 Private Sub CortarHistorico(wb As Workbook, corte As Date, apagar As Boolean, nCol As Long)
