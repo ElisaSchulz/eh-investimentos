@@ -1,6 +1,6 @@
 Attribute VB_Name = "ConferenciaExtrato"
 '==============================================================================
-' ConferenciaExtrato: IR/IOF automatico na conferencia da aba Extrato
+' ConferenciaExtrato: IR/IOF e transferencias automaticos na conferencia da aba Extrato
 '
 ' PreencherImpostosExtrato  (rode com a planilha do CLIENTE ativa, ja ligada
 '   na nova base "EH Base Unica 2027", que precisa estar aberta)
@@ -12,6 +12,9 @@ Attribute VB_Name = "ConferenciaExtrato"
 '     - IR/IOF descontado nos resgates (Valor Liquido - Valor das linhas com
 '       codigo, que na EQI/BTG vem bruto na coluna Valor). Come-cotas fica de
 '       fora: nao mexe no caixa.
+'   E a coluna "Transf. externas" (I5:I10): todos os lancamentos SEM codigo
+'   (nao vao para a COTA) menos IR, IOF e come-cotas: TED, PIX,
+'   transferencias e tambem taxas, cambio, bolsa e conta remunerada.
 '   E a mesma conta da aba Conferencia do Extratos -> Movimentacoes do site.
 '   Cria na planilha os nomes EHm_Tipo e EHm_Liq (colunas H e J da
 '   Movimentacoes, ao lado dos EHm_* que a migracao ja criou) e EH_CliMov
@@ -46,7 +49,7 @@ Public Sub PreencherImpostosExtrato()
     On Error GoTo Falha
     AplicarImpostosExtrato wb, Trim(cli)
     Application.Calculate
-    MsgBox "Pronto: a coluna IR / impostos da conferencia (H5:H10) agora vem da Movimenta" & ChrW(231) & ChrW(245) & "es da base." & vbLf & _
+    MsgBox "Pronto: as colunas IR / impostos e Transf. externas da conferencia (H5:I10) agora vem da Movimenta" & ChrW(231) & ChrW(245) & "es da base." & vbLf & _
            "Cliente: " & Trim(cli) & vbLf & "Confira e salve.", vbInformation, "IR/IOF na aba Extrato"
     Exit Sub
 Falha:
@@ -73,14 +76,25 @@ Public Sub AplicarImpostosExtrato(wb As Workbook, cli As String)
             "+SUMIFS(EHm_Liq," & crit & ",EHm_Cod,""<>"",EHm_Tipo,""<>Come-Cotas"")" & _
             "-SUMIFS(EHm_Valor," & crit & ",EHm_Cod,""<>"",EHm_Tipo,""<>Come-Cotas""),2))"
         ws.Range("H" & r).Formula = f
-        ws.Range("H" & r).Font.Color = RGB(0, 0, 0)          ' preto = formula
-        ws.Range("H" & r).NumberFormat = "#,##0.00;-#,##0.00;-"
+        ' Transf. externas: tudo o que nao tem codigo (nao vai para a COTA), menos IR, IOF e come-cotas:
+        ' TED, PIX, transferencias, e tambem taxas, cambio, bolsa e conta remunerada, para a conta bater
+        ws.Range("I" & r).Formula = "=IF($F" & r & "="""","""",ROUND(SUMIFS(EHm_Liq," & crit & ",EHm_Cod,""""," & _
+            "EHm_Tipo,""<>IRRF"",EHm_Tipo,""<>IOF"",EHm_Tipo,""<>Come-Cotas""),2))"
+        With ws.Range("H" & r & ":I" & r)
+            .Font.Color = RGB(0, 0, 0)          ' preto = formula
+            .NumberFormat = "#,##0.00;-#,##0.00;-"
+        End With
     Next r
     ws.Range("H4").Value = "IR / IOF (auto)"
     If Not ws.Range("H4").Comment Is Nothing Then ws.Range("H4").Comment.Delete
     ws.Range("H4").AddComment
     ws.Range("H4").Comment.Text "Automatico (macro PreencherImpostosExtrato): IR e IOF lancados sem codigo + IR/IOF descontado " & _
         "nos resgates (Valor Liquido - Valor), da aba Movimentacoes da base, para " & cli & ", a corretora da coluna F e o periodo B7:B8."
+    ws.Range("I4").Value = "Transf. externas (auto)"
+    If Not ws.Range("I4").Comment Is Nothing Then ws.Range("I4").Comment.Delete
+    ws.Range("I4").AddComment
+    ws.Range("I4").Comment.Text "Automatico: lancamentos sem codigo da aba Movimentacoes (TED, PIX, transferencias, taxas, cambio, " & _
+        "bolsa, conta remunerada), menos IR, IOF e come-cotas, para " & cli & ", a corretora da coluna F e o periodo B7:B8."
 End Sub
 
 ' Nome do cliente usado pelas SOMASES das movimentacoes na COTA: ...EHm_Cliente,"HenriqueFMO",...
