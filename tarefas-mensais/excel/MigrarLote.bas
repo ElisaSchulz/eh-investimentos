@@ -134,7 +134,7 @@ End Sub
 
 Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apagar As Boolean, lg As Worksheet, r As Long)
     Dim wb As Workbook, nome As String, base As String, ext As String, cliente As String, novo As String
-    Dim saldoAntes As Variant, saldoDepois As Variant, etapa As String, obs As String, sep As String
+    Dim saldoAntes As Variant, saldoDepois As Variant, etapa As String, obs As String, sep As String, pasta As String
     Dim nCong As Long, nTroca As Long, nResto As Long, resto As String, linkVelho As String, erro As String
     Dim nCol As Long, nRef As Long, t0 As Single, resumo As String, i As Long, nomeBase As String
 
@@ -142,6 +142,8 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
     nome = NomeArq(arq)
     sep = Application.PathSeparator
     lg.Cells(r, lgOrigem).Value = arq
+    ' pasta local do arquivo escolhido: wb.Path de arquivo do OneDrive vem como https://..., onde Dir e SaveAs falham
+    pasta = Left(arq, InStrRev(arq, sep))
     base = nome: ext = ""
     If InStrRev(base, ".") > 0 Then ext = Mid(base, InStrRev(base, ".")): base = Left(base, InStrRev(base, ".") - 1)
     base = TirarSufixo(TirarSufixo(base, "_Nova"), "_2027")
@@ -176,7 +178,7 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
             Marcar lg, r, "PULADO", "O vinculo aponta para " & nomeBase & ", que nao esta aberta.", t0
             wb.Close SaveChanges:=False: Exit Sub
         End If
-        novo = wb.Path & sep & base & "_2027.xlsx"
+        novo = pasta & base & "_2027.xlsx"
         If ArquivoExiste(novo) Then
             Marcar lg, r, "PULADO", "Ja existe " & base & "_2027.xlsx. Para refazer, apague ou renomeie esse arquivo.", t0
             wb.Close SaveChanges:=False: Exit Sub
@@ -190,7 +192,7 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
         obs = "Convertida (nome no relatorio: " & cliente & ")."
     Else
         etapa = "guardar copia de seguranca"
-        wb.SaveCopyAs wb.Path & sep & base & " - antes do lote " & Format(Date, "yyyy-mm-dd") & ext
+        wb.SaveCopyAs pasta & base & " - antes do lote " & Format(Date, "yyyy-mm-dd") & ext
         obs = "Ja estava no modelo 2027; copia de seguranca salva."
     End If
     lg.Cells(r, lgNovo).Value = wb.FullName
