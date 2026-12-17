@@ -28,7 +28,7 @@ Private Const LIN1 As Long = 5
 Private Const LIN2 As Long = 10
 
 Public Sub PreencherImpostosExtrato()
-    Dim wb As Workbook, ws As Worksheet, ref As String, cli As String, r As Long, f As String, crit As String
+    Dim wb As Workbook, ref As String, cli As String
     Set wb = ActiveWorkbook
     If Not TemAba(wb, ABA) Or Not TemAba(wb, "COTA") Then
         MsgBox "Deixe a planilha do cliente ativa (ela precisa ter as abas COTA e Extrato).", vbExclamation: Exit Sub
@@ -44,9 +44,25 @@ Public Sub PreencherImpostosExtrato()
     If Trim(cli) = "" Then Exit Sub
 
     On Error GoTo Falha
+    AplicarImpostosExtrato wb, Trim(cli)
+    Application.Calculate
+    MsgBox "Pronto: a coluna IR / impostos da conferencia (H5:H10) agora vem da Movimenta" & ChrW(231) & ChrW(245) & "es da base." & vbLf & _
+           "Cliente: " & Trim(cli) & vbLf & "Confira e salve.", vbInformation, "IR/IOF na aba Extrato"
+    Exit Sub
+Falha:
+    MsgBox "Erro: " & Err.Description & vbLf & "Feche sem salvar.", vbCritical, "IR/IOF na aba Extrato"
+End Sub
+
+' Sem perguntas, para a MigrarLote chamar depois de ligar o cliente na nova base:
+'   AplicarImpostosExtrato wb, cliente   (cliente = nome usado em EHm_Cliente)
+' Precisa do nome EHm_Valor (criado pela NovaBaseClientes). Erros sobem para quem chamou.
+Public Sub AplicarImpostosExtrato(wb As Workbook, cli As String)
+    Dim ws As Worksheet, ref As String, r As Long, f As String, crit As String
+    ref = RefersToDe(wb, "EHm_Valor")
+    If InStr(ref, "$I:$I") = 0 Then Err.Raise vbObjectError + 1, , "falta o nome EHm_Valor"
     DefinirNome wb, "EHm_Tipo", Replace(ref, "$I:$I", "$H:$H")
     DefinirNome wb, "EHm_Liq", Replace(ref, "$I:$I", "$J:$J")
-    DefinirNome wb, "EH_CliMov", "=""" & Trim(cli) & """"
+    DefinirNome wb, "EH_CliMov", "=""" & cli & """"
 
     Set ws = wb.Worksheets(ABA)
     For r = LIN1 To LIN2
@@ -64,13 +80,7 @@ Public Sub PreencherImpostosExtrato()
     If Not ws.Range("H4").Comment Is Nothing Then ws.Range("H4").Comment.Delete
     ws.Range("H4").AddComment
     ws.Range("H4").Comment.Text "Automatico (macro PreencherImpostosExtrato): IR e IOF lancados sem codigo + IR/IOF descontado " & _
-        "nos resgates (Valor Liquido - Valor), da aba Movimentacoes da base, para " & Trim(cli) & ", a corretora da coluna F e o periodo B7:B8."
-    Application.Calculate
-    MsgBox "Pronto: a coluna IR / impostos da conferencia (H5:H10) agora vem da Movimenta" & ChrW(231) & ChrW(245) & "es da base." & vbLf & _
-           "Cliente: " & Trim(cli) & vbLf & "Confira e salve.", vbInformation, "IR/IOF na aba Extrato"
-    Exit Sub
-Falha:
-    MsgBox "Erro: " & Err.Description & vbLf & "Feche sem salvar.", vbCritical, "IR/IOF na aba Extrato"
+        "nos resgates (Valor Liquido - Valor), da aba Movimentacoes da base, para " & cli & ", a corretora da coluna F e o periodo B7:B8."
 End Sub
 
 ' Nome do cliente usado pelas SOMASES das movimentacoes na COTA: ...EHm_Cliente,"HenriqueFMO",...
