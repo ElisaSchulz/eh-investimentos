@@ -148,7 +148,7 @@ Public Function ConverterCliente(wb As Workbook, tpl As Workbook, cliente As Str
     Set br = wb.Worksheets(sBaseRel())
     br.Range("B5").Value = cliente
     ' aviso que sobrou da planilha do Luiz no modelo (Base Relatorio!G17 "PENDENTE - EH Base Unica ...")
-    If Left(CStr(br.Range("G17").Value), 1) = ChrW(9888) Then br.Range("G17").ClearContents
+    If Left(CStr(br.Range("G17").Value), 1) = ChrW(9888) Then br.Range("G17").MergeArea.ClearContents
     br.Range("B6").Value = dataBase
     br.Range("B18").Value = LinhaPrimeiroBanco(cota)
     Set bancos = BancosDaCota(cota, CLng(br.Range("B18").Value))
