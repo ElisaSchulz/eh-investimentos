@@ -3,7 +3,7 @@ Attribute VB_Name = "MigrarLote"
 ' MigrarLote: passa varias planilhas de clientes para o modelo 2027 lendo a
 ' nova base (Proposta), de uma vez, e cortando o historico no fechamento.
 '
-' Precisa dos modulos ConverterModelo2027 e NovaBaseClientes no mesmo arquivo
+' Precisa dos modulos ConverterModelo2027, NovaBaseClientes e ConferenciaExtrato no mesmo arquivo
 ' de macros (Gerador Relatorio EH.xlsm).
 '
 ' Deixe abertos (com "Nao atualizar"):
@@ -26,6 +26,8 @@ Attribute VB_Name = "MigrarLote"
 '   4b. Ordena os fundos de cada secao de fundos da COTA pela ordem das classes
 '      (COTA!B3:B12: RF, POS, INF, PRE, MM, RV, FII, ME...). OrdenarAtivosCOTA
 '      faz o mesmo na planilha ativa, para quem ja foi migrado.
+'   4c. Aba Extrato: IR/IOF e Transf. externas (H5:I10) passam a vir da
+'      Movimentacoes da nova base (AplicarImpostosExtrato, modulo ConferenciaExtrato).
 '   5. Confere o saldo do corte (tolerancia R$ 1) e procura #REF!; salva e fecha.
 ' No fim salva um log "Log migracao lote ...xlsx" na pasta da primeira planilha.
 '
@@ -210,6 +212,11 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
     nOrd = OrdenarCOTA(wb.Worksheets("COTA"))
     If nOrd > 0 Then obs = obs & " " & nOrd & " ativo(s) mudaram de lugar (ordem por classe)."
 
+    etapa = "tirar blocos vazios"
+    Dim nVaz As Long
+    nVaz = LimparBlocosVazios(wb.Worksheets("COTA"))
+    If nVaz > 0 Then obs = obs & " " & nVaz & " bloco(s) vazio(s) (sem codigo, com #N/D) apagado(s) da COTA."
+
     etapa = "ligar na nova base"
     If PrepararMigracao(wb, linkVelho, erro) Then
         If Not ExecutarMigracao(wb, linkVelho, nCong, nTroca, nResto, resto) Then
@@ -225,6 +232,15 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
         wb.Close SaveChanges:=False: Exit Sub
     End If
     lg.Cells(r, lgCong).Value = nCong: lg.Cells(r, lgTroca).Value = nTroca
+
+    etapa = "IR/IOF e transferencias na aba Extrato"
+    Dim cliMov As String, erroExt As String
+    cliMov = AplicarImpostosExtratoAuto(wb, erroExt)
+    If cliMov <> "" Then
+        obs = obs & " Extrato: IR/IOF e Transf. externas automaticos (cliente " & cliMov & " na Movimentacoes)."
+    Else
+        obs = obs & " Extrato: nao pus IR/IOF automatico (" & erroExt & "); rode PreencherImpostosExtrato."
+    End If
 
     etapa = "conferir"
     Application.Calculation = xlCalculationAutomatic
@@ -284,6 +300,56 @@ Falha:
     Application.ScreenUpdating = True
     MsgBox "Erro ao ordenar: " & Err.Description & vbLf & "Feche sem salvar.", vbCritical, "Ordenar ativos"
 End Sub
+
+' Planilha ja migrada: apaga da COTA os blocos vazios (sem codigo, Classe com #N/D e tudo zerado) que
+' viravam #N/D na Base Relatorio e no Fechamento, e limpa #N/D que sobrou em Ref plan Cotas / Ref plan fluxo.
+Public Sub LimparBlocosVaziosCOTA()
+    Dim wb As Workbook, n As Long
+    Set wb = ActiveWorkbook
+    If Not TemAba(wb, "COTA") Then MsgBox "Deixe a planilha do cliente ativa (ela precisa ter a aba COTA).", vbExclamation: Exit Sub
+    Application.ScreenUpdating = False
+    On Error GoTo Falha
+    n = LimparBlocosVazios(wb.Worksheets("COTA"))
+    Application.Calculate
+    Application.ScreenUpdating = True
+    MsgBox n & " bloco(s) vazio(s) apagado(s)." & vbLf & "Confira o TOTAL da COTA e salve.", vbInformation, "Blocos vazios"
+    Exit Sub
+Falha:
+    Application.ScreenUpdating = True
+    MsgBox "Erro: " & Err.Description & vbLf & "Feche sem salvar.", vbCritical, "Blocos vazios"
+End Sub
+
+Public Function LimparBlocosVazios(ws As Worksheet) As Long
+    Dim r As Long, lastRow As Long, lastCol As Long, k As Long, c As Long, v As Variant, vazio As Boolean, n As Long, lab As String
+    lastRow = ws.Cells(ws.Rows.Count, 4).End(xlUp).Row
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For r = lastRow To 47 Step -1
+        lab = ws.Cells(r, 4).Text
+        If lab = "Ref plan Cotas" Or lab = "Ref plan fluxo" Then
+            If IsError(ws.Cells(r, 5).Value) Then ws.Cells(r, 5).ClearContents
+        ElseIf lab = "Classe" And ws.Cells(r + 2, 4).Text = "C" & ChrW(243) & "digo" Then
+            If Trim(ws.Cells(r + 2, 5).Text) = "" And IsError(ws.Cells(r, 5).Value) Then
+                vazio = True
+                For k = 0 To 8
+                    For c = 7 To lastCol
+                        v = ws.Cells(r + k, c).Value
+                        If IsError(v) Then
+                        ElseIf IsNumeric(v) And Not IsEmpty(v) And VarType(v) <> vbString Then
+                            If Abs(v) > 0.005 Then vazio = False: Exit For
+                        End If
+                    Next c
+                    If Not vazio Then Exit For
+                Next k
+                If vazio Then
+                    ws.Rows(r & ":" & r + 8).Delete: n = n + 1
+                    ' contador da coluna A (=A(r-1)+1) da linha que subiu apontava para a linha apagada
+                    If ws.Cells(r, 1).HasFormula Then ws.Cells(r, 1).Formula = "=A" & (r - 1) & "+1"
+                End If
+            End If
+        End If
+    Next r
+    LimparBlocosVazios = n
+End Function
 
 ' Dentro de cada secao de fundos (FUNDOS, FUNDOS INCENTIVADOS...), ordena os blocos de ativo (9 linhas, comecando
 ' na linha com "Classe" na coluna D) pela ordem das classes em B3:B12. Mantem a ordem atual

@@ -97,6 +97,22 @@ Public Sub AplicarImpostosExtrato(wb As Workbook, cli As String)
         "bolsa, conta remunerada), menos IR, IOF e come-cotas, para " & cli & ", a corretora da coluna F e o periodo B7:B8."
 End Sub
 
+' Para a MigrarLote: acha sozinho o nome do cliente na Movimentacoes (formulas da COTA,
+' senao o nome do arquivo) e aplica. Devolve o nome usado, ou "" com o motivo em erro.
+Public Function AplicarImpostosExtratoAuto(wb As Workbook, ByRef erro As String) As String
+    Dim cli As String
+    erro = ""
+    If Not TemAba(wb, ABA) Then erro = "sem aba Extrato": Exit Function
+    cli = ClienteDaCOTA(wb)
+    If cli = "" Then cli = ClienteDoArquivo(wb.Name)
+    On Error GoTo Falha
+    AplicarImpostosExtrato wb, cli
+    AplicarImpostosExtratoAuto = cli
+    Exit Function
+Falha:
+    erro = Err.Description
+End Function
+
 ' Nome do cliente usado pelas SOMASES das movimentacoes na COTA: ...EHm_Cliente,"HenriqueFMO",...
 Private Function ClienteDaCOTA(wb As Workbook) As String
     Dim c As Range, t As String, i As Long, j As Long, fs As Range
