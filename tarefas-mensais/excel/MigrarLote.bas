@@ -3,7 +3,7 @@ Attribute VB_Name = "MigrarLote"
 ' MigrarLote: passa varias planilhas de clientes para o modelo 2027 lendo a
 ' nova base (Proposta), de uma vez, e cortando o historico no fechamento.
 '
-' Precisa dos modulos ConverterModelo2027 e NovaBaseClientes no mesmo arquivo
+' Precisa dos modulos ConverterModelo2027, NovaBaseClientes e ConferenciaExtrato no mesmo arquivo
 ' de macros (Gerador Relatorio EH.xlsm).
 '
 ' Deixe abertos (com "Nao atualizar"):
@@ -26,6 +26,8 @@ Attribute VB_Name = "MigrarLote"
 '   4b. Ordena os fundos de cada secao de fundos da COTA pela ordem das classes
 '      (COTA!B3:B12: RF, POS, INF, PRE, MM, RV, FII, ME...). OrdenarAtivosCOTA
 '      faz o mesmo na planilha ativa, para quem ja foi migrado.
+'   4c. Aba Extrato: IR/IOF e Transf. externas (H5:I10) passam a vir da
+'      Movimentacoes da nova base (AplicarImpostosExtrato, modulo ConferenciaExtrato).
 '   5. Confere o saldo do corte (tolerancia R$ 1) e procura #REF!; salva e fecha.
 ' No fim salva um log "Log migracao lote ...xlsx" na pasta da primeira planilha.
 '
@@ -225,6 +227,15 @@ Private Sub ProcessarCliente(arq As String, tpl As Workbook, corte As Date, apag
         wb.Close SaveChanges:=False: Exit Sub
     End If
     lg.Cells(r, lgCong).Value = nCong: lg.Cells(r, lgTroca).Value = nTroca
+
+    etapa = "IR/IOF e transferencias na aba Extrato"
+    Dim cliMov As String, erroExt As String
+    cliMov = AplicarImpostosExtratoAuto(wb, erroExt)
+    If cliMov <> "" Then
+        obs = obs & " Extrato: IR/IOF e Transf. externas automaticos (cliente " & cliMov & " na Movimentacoes)."
+    Else
+        obs = obs & " Extrato: nao pus IR/IOF automatico (" & erroExt & "); rode PreencherImpostosExtrato."
+    End If
 
     etapa = "conferir"
     Application.Calculation = xlCalculationAutomatic
